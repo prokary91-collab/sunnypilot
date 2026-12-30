@@ -21,14 +21,14 @@ ASSETS = "training"
 MARGIN = 112
 PHOTO_X = 1350
 
-TITLE_SIZE = 78
+TITLE_SIZE = 64 if gui_app.korean_ui else 78
 TITLE_LINE = 98
-BODY_SIZE = 55
+BODY_SIZE = 46 if gui_app.korean_ui else 55
 BODY_LINE = 73
 BODY_GAP = 48
-INTRO_SIZE = 62
+INTRO_SIZE = 48 if gui_app.korean_ui else 62
 INTRO_LINE = 90
-ITEM_SIZE = 59
+ITEM_SIZE = 46 if gui_app.korean_ui else 59
 
 # step background, next button
 NAVY = (rl.Color(11, 16, 55, 255), rl.Color(70, 91, 234, 255))
@@ -237,7 +237,7 @@ class NextButton(Widget):
 
 class GuideButton(Button):
   def __init__(self, text: str, click_callback: Callable[[], None], color: rl.Color, text_color: rl.Color = rl.BLACK):
-    super().__init__(lambda: tr(text), click_callback, font_size=55, font_weight=FontWeight.BOLD, border_radius=24)
+    super().__init__(lambda: tr(text), click_callback, font_size=44 if gui_app.korean_ui else 55, font_weight=FontWeight.BOLD, border_radius=24)
     self._color = color
     self._pressed_color = _shade(color, -0.25 if color.r > 128 else 0.15)
     self._text_color = text_color

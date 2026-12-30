@@ -1,10 +1,11 @@
 import raylib_nb as rl
 from collections.abc import Callable
 from openpilot.common.params import Params
-from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos
+from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, TextAlignment
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.sunnypilot.lib.styles import style
 from openpilot.system.ui.widgets.list_view import ItemAction
+from openpilot.system.ui.widgets.label import gui_label
 
 # Dimensions and styling constants
 BUTTON_WIDTH = 150
@@ -17,6 +18,11 @@ CONTAINER_PADDING = 20
 
 
 class OptionControlSP(ItemAction):
+  def get_width_hint(self) -> float:
+    if gui_app.korean_ui:
+      return 2 * (BUTTON_WIDTH + BUTTON_SPACING + CONTAINER_PADDING) + self.label_width
+    return super().get_width_hint()
+
   def __init__(self, param: str, min_value: int, max_value: int,
                value_change_step: int = 1, enabled: bool | Callable[[], bool] = True,
                on_value_changed: Callable[[int], None] | None = None,
@@ -150,6 +156,10 @@ class OptionControlSP(ItemAction):
     """Render the current value label"""
     text = self.get_displayed_value()
     text_color = style.ITEM_TEXT_COLOR if self.enabled else style.ITEM_DISABLED_TEXT_COLOR
+
+    if gui_app.korean_ui:
+      gui_label(self.label_rect, text, font_size=40, color=text_color, alignment=TextAlignment.CENTER)
+      return
 
     text_size = measure_text_cached(self._font, text, VALUE_FONT_SIZE)
     text_x = self.label_rect.x + (self.label_rect.width - text_size.x) / 2

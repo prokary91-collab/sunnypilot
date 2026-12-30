@@ -15,10 +15,9 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
 from openpilot.system.ui.lib.text_measure import measure_text_cached
-from openpilot.system.ui.lib.multilang import multilang
 from openpilot.system.ui.sunnypilot.lib.styles import style
 from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP
-from openpilot.system.ui.widgets.label import UnifiedLabel
+from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
 from openpilot.system.ui.sunnypilot.lib.utils import UnifiedLabelSP
 from openpilot.system.ui.widgets.list_view import ItemAction
 
@@ -91,12 +90,16 @@ class DownloadStatusAction(ItemAction):
   def _idle_text(self) -> str:
     return f"{self.name} - {self.status_text}" if self.status_text else self.name
 
+  @property
+  def _status_size(self) -> int:
+    return 38 if gui_app.korean_ui else FONT_SIZE
+
   def get_width_hint(self) -> float:
     if self.downloading:
       return BAR_WIDTH
     if self.segments:
       return sum(total for _, _, total in self._measured_segments())
-    width = measure_text_cached(self._font, self._idle_text, FONT_SIZE).x
+    width = measure_text_cached(self._font, self._idle_text, self._status_size).x
     if self.icon:
       width += ICON_SIZE + ICON_PADDING
     return width
@@ -105,7 +108,8 @@ class DownloadStatusAction(ItemAction):
     """[(segment, text width, total width incl. icon and gap)]"""
     out = []
     for i, seg in enumerate(self.segments or []):
-      text_width = min(measure_text_cached(self._font, seg[0], FONT_SIZE).x, SEGMENT_NAME_MAX_WIDTH)
+      width = measure_text_cached(self._font, seg[0], self._status_size).x
+      text_width = min(math.ceil(width) + 1 if gui_app.korean_ui else width, SEGMENT_NAME_MAX_WIDTH)
       total = text_width + (ICON_PADDING + ICON_SIZE if seg[2] else 0) + (SEGMENT_GAP if i else 0)
       out.append((seg, text_width, total))
     return out
@@ -156,14 +160,22 @@ class DownloadStatusAction(ItemAction):
     percent = f"{int(self._progress.x)}%"
     if self.status_text:
       percent = f"{self.status_text} {percent}"
-    text_height = measure_text_cached(self._font, percent, FONT_SIZE).y
+    self._name_label.set_font_size(self._status_size)
+    self._percent_label.set_font_size(self._status_size)
+    percent_size = measure_text_cached(self._font, percent, self._status_size)
+    text_height = percent_size.y
     top = rect.y + (rect.height - (text_height + BAR_GAP + BAR_HEIGHT)) / 2
 
     text_rect = rl.Rectangle(rect.x, top, rect.width, text_height)
     self._name_label.set_text(self.name)
-    self._name_label.render(text_rect)
     self._percent_label.set_text(percent)
-    self._percent_label.render(text_rect)
+    if gui_app.korean_ui:
+      percent_width = min(math.ceil(percent_size.x) + 2, rect.width * 0.6)
+      self._name_label.render(rl.Rectangle(rect.x, top, max(1, rect.width - percent_width - SEGMENT_GAP), text_height))
+      self._percent_label.render(rl.Rectangle(rect.x + rect.width - percent_width, top, percent_width, text_height))
+    else:
+      self._name_label.render(text_rect)
+      self._percent_label.render(text_rect)
 
     rail = rl.Rectangle(rect.x, top + text_height + BAR_GAP, rect.width, BAR_HEIGHT)
     rl.draw_rectangle_rounded(rail, 1.0, 10, RAIL_COLOR)
@@ -183,6 +195,11 @@ class DownloadStatusAction(ItemAction):
                         self.icon_color or self.text_color)
       right -= texture.width + ICON_PADDING
 
+    if gui_app.korean_ui:
+      gui_label(rl.Rectangle(rect.x, rect.y, max(1, right - rect.x), rect.height), text, font_size=self._status_size,
+                alignment=TextAlignment.RIGHT, color=self.text_color)
+      return
+
     rl.draw_text_ex(self._font, text, rl.Vector2(right - text_size.x, rect.y + (rect.height - text_size.y) / 2),
                     FONT_SIZE, 0, self.text_color)
 
@@ -193,7 +210,7 @@ class DownloadStatusAction(ItemAction):
                                                  scroll=True, wrap_text=False))
     # On the Korean model status row, reserve the icon and gap widths, then
     # fit names into their own cells. Very long custom names can still scroll.
-    korean = multilang.language == "ko"
+    korean = gui_app.korean_ui
     scale = 1.0
     total_width = sum(total for _, _, total in measured)
     if korean and total_width > rect.width:
@@ -209,13 +226,11 @@ class DownloadStatusAction(ItemAction):
       if label.text != text:
         label.set_text(text)
       label.set_text_color(color)
+      label.set_font_size(self._status_size)
       if korean:
         text_width *= scale
         cell_width = max(1, int(text_width))
-        natural = measure_text_cached(self._font, text, FONT_SIZE).x
-        size = max(30, min(FONT_SIZE, int(FONT_SIZE * (cell_width - 1) / max(natural, 1))))
-        label.set_font_size(size)
-        height = math.ceil(measure_text_cached(self._font, text, size).y)
+        height = math.ceil(measure_text_cached(self._font, text, self._status_size).y)
         label.render(rl.Rectangle(x, rect.y + (rect.height - height) / 2, cell_width, height))
       else:
         text_height = measure_text_cached(self._font, text, FONT_SIZE).y

@@ -132,6 +132,7 @@ class HomeLayout(Widget):
     font = gui_app.font(FontWeight.MEDIUM)
 
     version_text_width = self.header_rect.width
+    button_size = 36 if gui_app.korean_ui else HEAD_BUTTON_FONT_SIZE
 
     # Update notification button
     if self.update_available:
@@ -142,10 +143,10 @@ class HomeLayout(Widget):
       rl.draw_rectangle_rounded(self.update_notif_rect, 0.3, 10, highlight_color)
 
       text = tr("UPDATE")
-      text_size = measure_text_cached(font, text, HEAD_BUTTON_FONT_SIZE)
+      text_size = measure_text_cached(font, text, button_size)
       text_x = self.update_notif_rect.x + (self.update_notif_rect.width - text_size.x) // 2
       text_y = self.update_notif_rect.y + (self.update_notif_rect.height - text_size.y) // 2
-      rl.draw_text_ex(font, text, rl.Vector2(int(text_x), int(text_y)), HEAD_BUTTON_FONT_SIZE, 0, rl.WHITE)
+      rl.draw_text_ex(font, text, rl.Vector2(int(text_x), int(text_y)), button_size, 0, rl.WHITE)
 
     # Alert notification button
     if self.alert_count > 0:
@@ -156,10 +157,10 @@ class HomeLayout(Widget):
       rl.draw_rectangle_rounded(self.alert_notif_rect, 0.3, 10, highlight_color)
 
       alert_text = trn("{} ALERT", "{} ALERTS", self.alert_count).format(self.alert_count)
-      text_size = measure_text_cached(font, alert_text, HEAD_BUTTON_FONT_SIZE)
+      text_size = measure_text_cached(font, alert_text, button_size)
       text_x = self.alert_notif_rect.x + (self.alert_notif_rect.width - text_size.x) // 2
       text_y = self.alert_notif_rect.y + (self.alert_notif_rect.height - text_size.y) // 2
-      rl.draw_text_ex(font, alert_text, rl.Vector2(int(text_x), int(text_y)), HEAD_BUTTON_FONT_SIZE, 0, rl.WHITE)
+      rl.draw_text_ex(font, alert_text, rl.Vector2(int(text_x), int(text_y)), button_size, 0, rl.WHITE)
 
     # Version text (right aligned)
     if self.update_available or self.alert_count > 0:
@@ -167,7 +168,30 @@ class HomeLayout(Widget):
 
     version_rect = rl.Rectangle(self.header_rect.x + self.header_rect.width - version_text_width, self.header_rect.y,
                                 version_text_width, self.header_rect.height)
-    gui_label(version_rect, self._version_text, 48, rl.WHITE, alignment=TextAlignment.RIGHT)
+    if gui_app.korean_ui:
+      # Leave room for both badges and their gap. Keep the build hash and date visible.
+      self._render_compact_version(version_rect)
+    else:
+      gui_label(version_rect, self._version_text, 48, rl.WHITE, alignment=TextAlignment.RIGHT)
+
+  def _render_compact_version(self, rect: rl.Rectangle):
+    font = gui_app.font(FontWeight.NORMAL)
+    size = 34
+    text = " ".join(self._version_text.split())
+    if measure_text_cached(font, text, size).x > rect.width:
+      left, right = 0, len(text) - 1
+      best = ""
+      while left <= right:
+        keep = (left + right) // 2
+        prefix = keep // 2
+        candidate = text[:prefix] + "..." + text[len(text) - (keep - prefix):]
+        if measure_text_cached(font, candidate, size).x <= rect.width:
+          best = candidate
+          left = keep + 1
+        else:
+          right = keep - 1
+      text = best
+    gui_label(rect, text, size, rl.WHITE, alignment=TextAlignment.RIGHT)
 
   def _render_home_content(self):
     self._render_left_column()

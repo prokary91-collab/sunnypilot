@@ -18,3 +18,4 @@ openpilot/common/hardware/comma/updater filter=lfs diff=lfs merge=lfs -text
 
 # Ship the Korean UI face directly so forks need no additional LFS object.
 openpilot/selfdrive/assets/fonts/NanumGothic-Regular.ttf -filter -diff -merge -text
+openpilot/selfdrive/assets/fonts/Pretendard-Medium.otf -filter -diff -merge -text

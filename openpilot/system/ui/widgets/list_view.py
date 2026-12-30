@@ -6,6 +6,7 @@ from abc import ABC
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import (Button, ButtonStyle, BUTTON_TEXT_COLOR, BUTTON_DISABLED_TEXT_COLORS, BUTTON_BACKGROUND_COLORS,
                                                 BUTTON_PRESSED_BACKGROUND_COLORS, BUTTON_DISABLED_BACKGROUND_COLORS)
@@ -31,6 +32,10 @@ BUTTON_FONT_SIZE = 35
 BUTTON_FONT_WEIGHT = FontWeight.MEDIUM
 
 TEXT_PADDING = 20
+
+
+def item_value_size() -> int:
+  return 40 if gui_app.korean_ui else ITEM_TEXT_FONT_SIZE
 
 
 def _resolve_value(value, default=""):
@@ -105,7 +110,7 @@ class ButtonAction(ItemAction):
   def get_width_hint(self) -> float:
     value_text = self.value
     if value_text:
-      text_width = measure_text_cached(self._font, value_text, ITEM_TEXT_FONT_SIZE).x
+      text_width = measure_text_cached(self._font, value_text, item_value_size()).x
       # round up so the width survives float32 storage in rl.Rectangle, otherwise the
       # value label can come out a fraction of a pixel too narrow and get elided
       return math.ceil(text_width) + BUTTON_WIDTH + TEXT_PADDING
@@ -139,7 +144,7 @@ class ButtonAction(ItemAction):
     value_text = self.value
     if value_text:
       value_rect = rl.Rectangle(rect.x, rect.y, rect.width - BUTTON_WIDTH - TEXT_PADDING, rect.height)
-      gui_label(value_rect, value_text, font_size=ITEM_TEXT_FONT_SIZE, color=ITEM_TEXT_VALUE_COLOR,
+      gui_label(value_rect, value_text, font_size=item_value_size(), color=ITEM_TEXT_VALUE_COLOR,
                 font_weight=FontWeight.NORMAL, alignment=TextAlignment.LEFT,
                 alignment_vertical=TextAlignmentVertical.MIDDLE)
 
@@ -156,7 +161,7 @@ class TextAction(ItemAction):
 
     self._font = gui_app.font(FontWeight.NORMAL)
     initial_text = _resolve_value(text, "")
-    text_width = measure_text_cached(self._font, initial_text, ITEM_TEXT_FONT_SIZE).x
+    text_width = measure_text_cached(self._font, initial_text, item_value_size()).x
     super().__init__(int(text_width + TEXT_PADDING), enabled)
 
   @property
@@ -164,11 +169,11 @@ class TextAction(ItemAction):
     return _resolve_value(self._text_source, tr("Error"))
 
   def get_width_hint(self) -> float:
-    text_width = measure_text_cached(self._font, self.text, ITEM_TEXT_FONT_SIZE).x
+    text_width = measure_text_cached(self._font, self.text, item_value_size()).x
     return text_width + TEXT_PADDING
 
   def _render(self, rect: rl.Rectangle) -> bool:
-    gui_label(self._rect, self.text, font_size=ITEM_TEXT_FONT_SIZE, color=self.color,
+    gui_label(self._rect, self.text, font_size=item_value_size(), color=self.color,
               font_weight=FontWeight.NORMAL, alignment=TextAlignment.RIGHT,
               alignment_vertical=TextAlignmentVertical.MIDDLE)
     return False
@@ -285,8 +290,8 @@ class ListItem[A: ItemAction | None](Widget):
     self.set_rect(rl.Rectangle(0, 0, ITEM_BASE_WIDTH, ITEM_BASE_HEIGHT))
     self._font = gui_app.font(FontWeight.NORMAL)
 
-    self._html_renderer = HtmlRenderer(text="", text_size={ElementType.P: ITEM_DESC_FONT_SIZE},
-                                       text_color=ITEM_DESC_TEXT_COLOR)
+    self._description_size = 36 if gui_app.korean_ui else ITEM_DESC_FONT_SIZE
+    self._html_renderer = HtmlRenderer(text="", text_size={ElementType.P: self._description_size}, text_color=ITEM_DESC_TEXT_COLOR)
     self._parse_description(self.description)
 
     # Cached properties for performance
@@ -336,8 +341,33 @@ class ListItem[A: ItemAction | None](Widget):
   def _update_state(self):
     # Detect changes if description is callback
     new_description = self.description
+    desc_size = 36 if gui_app.korean_ui else ITEM_DESC_FONT_SIZE
+    if desc_size != self._description_size:
+      self._description_size = desc_size
+      self._html_renderer = HtmlRenderer(text="", text_size={ElementType.P: desc_size}, text_color=ITEM_DESC_TEXT_COLOR)
+      self._prev_description = None
     if new_description != self._prev_description:
       self._parse_description(new_description)
+      if self.description_visible and gui_app.korean_ui:
+        self._rect.height = self.get_item_height(self._font, int(self._rect.width - ITEM_PADDING * 2))
+
+  def _draw_korean_title(self, x: float, right: float, color: rl.Color, inline: bool = True):
+    # Keep a uniform size. Long inline titles have space for two lines above the description.
+    width = int(right - x - ITEM_PADDING)
+    if width < 44:
+      return
+    size = 44
+    lines = wrap_text(self._font, self.title, size, width)
+    if not lines:
+      return
+    if len(lines) > 1:
+      lines = [lines[0], " ".join(lines[1:])] if inline else [self.title]
+    height = measure_text_cached(self._font, lines[0], size).y
+    step = height * 1.12
+    y = self._rect.y + ((ITEM_BASE_HEIGHT - height - step * (len(lines) - 1)) / 2 if inline else ITEM_PADDING * 1.5)
+    for line in lines:
+      gui_label(rl.Rectangle(x, y, width, height), line, font_size=size, color=color)
+      y += step
 
   def _render(self, _):
     if not self.is_visible:
@@ -359,9 +389,13 @@ class ListItem[A: ItemAction | None](Widget):
         text_x += ICON_SIZE + ITEM_PADDING
 
       # Draw main text
-      text_size = measure_text_cached(self._font, self.title, ITEM_TEXT_FONT_SIZE)
-      item_y = self._rect.y + (ITEM_BASE_HEIGHT - text_size.y) // 2
-      rl.draw_text_ex(self._font, self.title, rl.Vector2(text_x, item_y), ITEM_TEXT_FONT_SIZE, 0, ITEM_TEXT_COLOR)
+      if gui_app.korean_ui:
+        right = self.get_right_item_rect(self._rect).x if self.action_item else self._rect.x + self._rect.width
+        self._draw_korean_title(text_x, right, ITEM_TEXT_COLOR)
+      else:
+        text_size = measure_text_cached(self._font, self.title, ITEM_TEXT_FONT_SIZE)
+        item_y = self._rect.y + (ITEM_BASE_HEIGHT - text_size.y) // 2
+        rl.draw_text_ex(self._font, self.title, rl.Vector2(text_x, item_y), ITEM_TEXT_FONT_SIZE, 0, ITEM_TEXT_COLOR)
 
     # Draw description if visible
     if self.description_visible:
@@ -424,7 +458,9 @@ class ListItem[A: ItemAction | None](Widget):
 
     # Clip width to available space, never overlapping this Item's title
     content_width = item_rect.width - (ITEM_PADDING * 2)
-    title_width = measure_text_cached(self._font, self.title, ITEM_TEXT_FONT_SIZE).x
+    title_width = measure_text_cached(self._font, self.title, 44 if gui_app.korean_ui else ITEM_TEXT_FONT_SIZE).x
+    if gui_app.korean_ui:
+      title_width = min(title_width + (ICON_SIZE + ITEM_PADDING if self._icon_texture else 0), content_width * 0.40)
     right_width = min(content_width - title_width, right_width)
 
     right_x = item_rect.x + item_rect.width - right_width

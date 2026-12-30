@@ -51,7 +51,8 @@ class MultiOptionDialog(Widget):
     content_rect = rl.Rectangle(dialog_rect.x + MARGIN, dialog_rect.y + MARGIN,
                                 dialog_rect.width - 2 * MARGIN, dialog_rect.height - 2 * MARGIN)
 
-    gui_label(rl.Rectangle(content_rect.x, content_rect.y, content_rect.width, TITLE_FONT_SIZE), self.title, 70, font_weight=FontWeight.BOLD)
+    gui_label(rl.Rectangle(content_rect.x, content_rect.y, content_rect.width, TITLE_FONT_SIZE),
+              self.title, 54 if gui_app.korean_ui else 70, font_weight=FontWeight.BOLD)
 
     # Options area
     options_y = content_rect.y + TITLE_FONT_SIZE + ITEM_SPACING

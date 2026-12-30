@@ -65,8 +65,8 @@ class Keyboard(Widget):
     self._layout_name: Literal["lowercase", "uppercase", "numbers", "specials"] = "lowercase"
     self._caps_lock = False
     self._last_shift_press_time = 0
-    self._title = Label("", 90, FontWeight.BOLD, TextAlignment.LEFT, text_padding=20)
-    self._sub_title = Label("", 55, FontWeight.NORMAL, TextAlignment.LEFT, text_padding=20)
+    self._title = Label("", 54 if gui_app.korean_ui else 90, FontWeight.BOLD, TextAlignment.LEFT, text_padding=20, elide_right=gui_app.korean_ui)
+    self._sub_title = Label("", 36 if gui_app.korean_ui else 55, FontWeight.NORMAL, TextAlignment.LEFT, text_padding=20, elide_right=gui_app.korean_ui)
 
     self._max_text_size = max_text_size
     self._min_text_size = min_text_size
@@ -146,8 +146,9 @@ class Keyboard(Widget):
 
   def _render(self, rect: rl.Rectangle):
     rect = rl.Rectangle(rect.x + CONTENT_MARGIN, rect.y + CONTENT_MARGIN, rect.width - 2 * CONTENT_MARGIN, rect.height - 2 * CONTENT_MARGIN)
-    self._title.render(rl.Rectangle(rect.x, rect.y, rect.width, 95))
-    self._sub_title.render(rl.Rectangle(rect.x, rect.y + 95, rect.width, 60))
+    text_width = rect.width - 406 if gui_app.korean_ui else rect.width
+    self._title.render(rl.Rectangle(rect.x, rect.y, text_width, 95))
+    self._sub_title.render(rl.Rectangle(rect.x, rect.y + 95, text_width, 60))
     self._cancel_button.render(rl.Rectangle(rect.x + rect.width - 386, rect.y, 386, 125))
 
     # Draw input box and password toggle

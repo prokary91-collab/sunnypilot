@@ -17,6 +17,11 @@ BRAND_DESC_SPACING = 12
 
 class HomeLayoutSP(HomeLayout):
   def _render_header(self):
+    if gui_app.korean_ui:
+      # Brand and version use the same fallback face. Fit them as one bounded label.
+      super()._render_header()
+      return
+
     font = gui_app.font(FontWeight.MEDIUM)
 
     version_text_width = self.header_rect.width

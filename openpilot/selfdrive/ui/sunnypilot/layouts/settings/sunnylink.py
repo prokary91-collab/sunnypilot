@@ -29,7 +29,7 @@ class SunnylinkHeader(Widget):
 
     self._title = UnifiedLabel(
       text="🚀 sunnylink 🚀",
-      font_size=90,
+      font_size=54 if gui_app.korean_ui else 90,
       font_weight=FontWeight.AUDIOWIDE,
       text_color=rl.WHITE,
       alignment=TextAlignment.CENTER,
@@ -40,7 +40,7 @@ class SunnylinkHeader(Widget):
 
     self._description = UnifiedLabel(
       text=tr("For secure backup, restore, and remote configuration"),
-      font_size=40,
+      font_size=36 if gui_app.korean_ui else 40,
       font_weight=FontWeight.NORMAL,
       text_color=rl.Color(0, 255, 0, 255),  # Green
       alignment=TextAlignment.CENTER,
@@ -52,7 +52,7 @@ class SunnylinkHeader(Widget):
     self._sponsor_msg = UnifiedLabel(
       text=tr("Sponsorship isn't required for basic backup/restore") + "\n" +
            tr("Click the Sponsor button for more details"),
-      font_size=35,
+      font_size=36 if gui_app.korean_ui else 35,
       font_weight=FontWeight.NORMAL,
       text_color=rl.Color(255, 165, 0, 255),  # Orange
       alignment=TextAlignment.CENTER,
@@ -106,7 +106,7 @@ class SunnylinkDescriptionItem(Widget):
     super().__init__()
     self._description = UnifiedLabel(
       text="",
-      font_size=40,
+      font_size=36 if gui_app.korean_ui else 40,
       font_weight=FontWeight.NORMAL,
       text_color=rl.WHITE,
       alignment=TextAlignment.LEFT,

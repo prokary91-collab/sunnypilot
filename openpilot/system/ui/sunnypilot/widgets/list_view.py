@@ -15,7 +15,7 @@ from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.list_view import ListItem, ToggleAction, ItemAction, MultipleButtonAction, ButtonAction, \
-                                                  _resolve_value, BUTTON_WIDTH, BUTTON_HEIGHT, TEXT_PADDING, DualButtonAction
+                                                  _resolve_value, BUTTON_WIDTH, BUTTON_HEIGHT, TEXT_PADDING, DualButtonAction, item_value_size
 from openpilot.system.ui.widgets.scroller_tici import LineSeparator, LINE_COLOR, LINE_PADDING
 from openpilot.system.ui.sunnypilot.lib.styles import style
 from openpilot.system.ui.sunnypilot.widgets.option_control import OptionControlSP, LABEL_WIDTH
@@ -89,7 +89,7 @@ class ButtonActionSP(ButtonAction):
     value_text = self.value
     if value_text:
       value_rect = rl.Rectangle(rect.x, rect.y, rect.width - BUTTON_WIDTH - TEXT_PADDING, rect.height)
-      gui_label(value_rect, value_text, font_size=style.ITEM_TEXT_FONT_SIZE, color=self._value_color,
+      gui_label(value_rect, value_text, font_size=item_value_size(), color=self._value_color,
                 font_weight=FontWeight.NORMAL, alignment=TextAlignment.LEFT,
                 alignment_vertical=TextAlignmentVertical.MIDDLE)
 
@@ -262,7 +262,7 @@ class ListItemSP(ListItem):
       return rl.Rectangle(0, 0, 0, 0)
 
     if not self.inline:
-      text_size = measure_text_cached(self._font, self.title, style.ITEM_TEXT_FONT_SIZE)
+      text_size = measure_text_cached(self._font, self.title, 44 if gui_app.korean_ui else style.ITEM_TEXT_FONT_SIZE)
       action_y = item_rect.y + text_size.y + style.ITEM_PADDING * 3
       return rl.Rectangle(item_rect.x + style.ITEM_PADDING, action_y, item_rect.width - (style.ITEM_PADDING * 2), style.BUTTON_HEIGHT)
 
@@ -271,7 +271,11 @@ class ListItemSP(ListItem):
       return rl.Rectangle(item_rect.x + style.ITEM_PADDING, item_rect.y, item_rect.width - (style.ITEM_PADDING * 2), style.ITEM_BASE_HEIGHT)
 
     content_width = item_rect.width - (style.ITEM_PADDING * 2)
-    title_width = measure_text_cached(self._font, self.title, style.ITEM_TEXT_FONT_SIZE).x
+    title_width = measure_text_cached(self._font, self.title, 44 if gui_app.korean_ui else style.ITEM_TEXT_FONT_SIZE).x
+    if gui_app.korean_ui:
+      title_width = min(title_width, content_width * 0.40)
+      if isinstance(self.action_item, (OptionControlSP, MultipleButtonAction)):
+        title_width = 0  # Fixed-width controls. The title wraps in the remaining space.
     right_width = min(content_width - title_width, right_width)
     if isinstance(self.action_item, ToggleAction) or isinstance(self.action_item, SimpleButtonActionSP):
       action_x = item_rect.x
@@ -303,13 +307,20 @@ class ListItemSP(ListItem):
       )
       text_x = left_rect.x + left_rect.width + style.ITEM_PADDING * 1.5
 
+      value_text = self.right_value
+      value_width = 0.0
+      if gui_app.korean_ui and value_text:
+        available = self._rect.x + self._rect.width - text_x - style.ITEM_PADDING
+        value_width = min(measure_text_cached(self._right_value_font, value_text, item_value_size()).x + 1, available * 0.52)
+
       # Draw title
-      if self.title:
+      if self.title and gui_app.korean_ui:
+        self._draw_korean_title(text_x, self._rect.x + self._rect.width - style.ITEM_PADDING - value_width, self.title_color)
+      elif self.title:
         self._text_size = measure_text_cached(self._font, self.title, style.ITEM_TEXT_FONT_SIZE)
         item_y = self._rect.y + (style.ITEM_BASE_HEIGHT - self._text_size.y) // 2
         rl.draw_text_ex(self._font, self.title, rl.Vector2(text_x, item_y), style.ITEM_TEXT_FONT_SIZE, 0, self.title_color)
 
-      value_text = self.right_value
       if value_text:
         # area from after the title to the right edge of the row
         value_rect = rl.Rectangle(
@@ -318,8 +329,11 @@ class ListItemSP(ListItem):
           self._rect.width - (text_x - self._rect.x) - style.ITEM_PADDING,
           style.ITEM_BASE_HEIGHT,
         )
+        if gui_app.korean_ui:
+          value_rect.x += value_rect.width - value_width
+          value_rect.width = value_width
         if value_rect.width > 0:
-          gui_label(value_rect, value_text, font_size=style.ITEM_TEXT_FONT_SIZE, color=self._right_value_color, font_weight=FontWeight.NORMAL,
+          gui_label(value_rect, value_text, font_size=item_value_size(), color=self._right_value_color, font_weight=FontWeight.NORMAL,
                     alignment=TextAlignment.RIGHT, alignment_vertical=TextAlignmentVertical.MIDDLE)
 
       # Render toggle and handle callback
@@ -328,7 +342,10 @@ class ListItemSP(ListItem):
           self.callback()
 
     else:
-      if self.title:
+      if self.title and gui_app.korean_ui:
+        right = self.get_right_item_rect(self._rect).x if self.inline and self.action_item else self._rect.x + self._rect.width
+        self._draw_korean_title(text_x, right, self.title_color, self.inline)
+      elif self.title:
         # Draw main text
         self._text_size = measure_text_cached(self._font, self.title, style.ITEM_TEXT_FONT_SIZE)
         item_y = self._rect.y + (style.ITEM_BASE_HEIGHT - self._text_size.y) // 2 if self.inline else self._rect.y + style.ITEM_PADDING * 1.5

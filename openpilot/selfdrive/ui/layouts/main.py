@@ -36,10 +36,12 @@ class MainLayout(Widget):
     self._home_layout = HomeLayout()
     self._home_body_layout = BodyLayout()
     self._settings_layout = SettingsLayout()
+    with gui_app.onroad_fonts(True):
+      road_view = AugmentedRoadView()
     self._layouts: dict[MainState, Widget] = {
       MainState.HOME: self._home_layout,
       MainState.SETTINGS: self._settings_layout,
-      MainState.ONROAD: AugmentedRoadView(),
+      MainState.ONROAD: road_view,
     }
 
     self._sidebar_rect = rl.Rectangle(0, 0, 0, 0)
@@ -57,7 +59,8 @@ class MainLayout(Widget):
 
   def _render(self, _):
     self._handle_onroad_transition()
-    self._render_main_content()
+    with gui_app.onroad_fonts(self._current_mode == MainState.ONROAD):
+      self._render_main_content()
 
   def _setup_callbacks(self):
     self._sidebar.set_callbacks(on_settings=self._on_settings_clicked,
