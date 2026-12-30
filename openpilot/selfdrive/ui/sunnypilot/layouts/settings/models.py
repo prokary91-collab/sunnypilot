@@ -12,9 +12,10 @@ from openpilot.cereal import custom
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle, resolve_bundle_by_ref
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import device, ui_state
-from openpilot.selfdrive.ui.sunnypilot.model_info import (big_model_state, bundles_for_source, carrying_model, default_model_name,
-                                                           model_cache_size_mb, queued_name, refresh_in_progress, refresh_model_list)
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.selfdrive.ui.sunnypilot.model_info import (big_model_state, bundles_for_source, carrying_model, default_model,
+                                                           default_model_name, model_cache_size_mb, queued_name,
+                                                           refresh_in_progress, refresh_model_list)
+from openpilot.system.ui.lib.multilang import multilang, tr
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.confirm_dialog import alert_dialog, ConfirmDialog
@@ -188,6 +189,10 @@ class ModelsLayout(Widget):
       bundle = get_selected_bundle(ui_state.params, source)
       name = bundle.internalName if bundle else default_model_name(source)
       color = ON_COLOR if (source == carry_source and name == carry_internal) else rl.LIGHTGRAY
+      # The two selection rows already show "(Default)". Keep the active model
+      # comparison above intact and shorten only the Korean status line.
+      if multilang.language == "ko" and not bundle:
+        name = default_model(source)
       name = "● " + name
       if source == "chestnut":
         if big_state == 'failed':

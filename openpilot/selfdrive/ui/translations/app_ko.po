@@ -385,7 +385,7 @@ msgstr "삭제"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Forget Wi-Fi Network \"{}\"?"
-msgstr "Wi‑Fi 네트워크 \"{}\"를 삭제하시겠습니까?"
+msgstr "Wi-Fi 네트워크 \"{}\"를 삭제하시겠습니까?"
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "GOOD"
@@ -628,7 +628,7 @@ msgstr "차로 변경하기"
 
 #: openpilot/selfdrive/ui/widgets/setup.py
 msgid "Please connect to Wi-Fi to complete initial pairing"
-msgstr "초기 페어링을 완료하려면 Wi‑Fi에 연결하세요"
+msgstr "초기 페어링을 완료하려면 Wi-Fi에 연결하세요"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Power Off"
@@ -640,7 +640,7 @@ msgstr "크루즈 컨트롤의 + 또는 - 버튼으로 화면 왼쪽 위의 최�
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Prevent large data uploads when on a metered Wi-Fi connection"
-msgstr "종량제 Wi‑Fi 연결 시 대용량 업로드 방지"
+msgstr "종량제 Wi-Fi 연결 시 대용량 업로드 방지"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Prevent large data uploads when on a metered cellular connection"
@@ -756,7 +756,7 @@ msgstr "QR 코드를 스캔해 sunnyhaibin의 GitHub 후원 페이지를 여세�
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Scanning Wi-Fi networks..."
-msgstr "Wi‑Fi 네트워크 검색 중..."
+msgstr "Wi-Fi 네트워크 검색 중..."
 
 #: openpilot/system/ui/sunnypilot/widgets/tree_dialog.py
 msgid "Search"
@@ -972,11 +972,11 @@ msgstr "오픈파일럿 작동 중에도 핸들을 잡고 직접 조향할 수 �
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "Wi-Fi"
-msgstr "Wi‑Fi"
+msgstr "Wi-Fi"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Wi-Fi Network Metered"
-msgstr "Wi‑Fi 네트워크 종량제"
+msgstr "Wi-Fi 네트워크 종량제"
 
 #: openpilot/selfdrive/ui/layouts/training_guide.py
 msgid "With openpilot engaged, turn on your signal and check your surroundings."
@@ -1163,7 +1163,7 @@ msgstr[0] "{}분 전"
 
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "✓ SUBSCRIBED"
-msgstr "✓ 구독됨"
+msgstr "구독 중"
 
 #. sunnypilot-extra
 #: openpilot/selfdrive/ui/sunnypilot/layouts/settings/device.py

@@ -15,6 +15,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
 from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.lib.multilang import multilang
 from openpilot.system.ui.sunnypilot.lib.styles import style
 from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP
 from openpilot.system.ui.widgets.label import UnifiedLabel
@@ -190,7 +191,17 @@ class DownloadStatusAction(ItemAction):
     while len(self._segment_labels) < len(measured):
       self._segment_labels.append(UnifiedLabelSP("", font_size=FONT_SIZE, max_width=SEGMENT_NAME_MAX_WIDTH,
                                                  scroll=True, wrap_text=False))
-    x = rect.x + rect.width - sum(total for _, _, total in measured)
+    # On the Korean model status row, reserve the icon and gap widths, then
+    # fit names into their own cells. Very long custom names can still scroll.
+    korean = multilang.language == "ko"
+    scale = 1.0
+    total_width = sum(total for _, _, total in measured)
+    if korean and total_width > rect.width:
+      text_total = sum(width for _, width, _ in measured)
+      fixed = total_width - text_total
+      scale = max(0.0, rect.width - fixed) / max(1.0, text_total)
+      total_width = fixed + text_total * scale
+    x = rect.x + rect.width - total_width
     for i, ((text, color, icon, icon_color), text_width, _) in enumerate(measured):
       if i:
         x += SEGMENT_GAP
@@ -198,9 +209,18 @@ class DownloadStatusAction(ItemAction):
       if label.text != text:
         label.set_text(text)
       label.set_text_color(color)
-      text_height = measure_text_cached(self._font, text, FONT_SIZE).y
-      label.set_position(x, rect.y + (rect.height - text_height) / 2)
-      label.render()
+      if korean:
+        text_width *= scale
+        cell_width = max(1, int(text_width))
+        natural = measure_text_cached(self._font, text, FONT_SIZE).x
+        size = max(30, min(FONT_SIZE, int(FONT_SIZE * (cell_width - 1) / max(natural, 1))))
+        label.set_font_size(size)
+        height = math.ceil(measure_text_cached(self._font, text, size).y)
+        label.render(rl.Rectangle(x, rect.y + (rect.height - height) / 2, cell_width, height))
+      else:
+        text_height = measure_text_cached(self._font, text, FONT_SIZE).y
+        label.set_position(x, rect.y + (rect.height - text_height) / 2)
+        label.render()
       x += text_width
       if icon:
         texture = gui_app.texture(icon, ICON_SIZE, ICON_SIZE, keep_aspect_ratio=True)
