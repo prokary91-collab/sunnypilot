@@ -79,7 +79,7 @@ class SteeringLayout(Widget):
       max_value=10,
       value_change_step=1,
       description=lambda: tr("Delay before lateral control resumes after the turn signal ends."),
-      label_callback=lambda delay: f'{delay} {"s"}'
+      label_callback=lambda delay: tr("{} s").format(delay)
     )
     self._torque_control_toggle = toggle_item_sp(
       param="EnforceTorqueControl",

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.onroad.alert_text import translate_alert
 from openpilot.selfdrive.ui.onroad.pose_hint import pose_hint
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
@@ -109,7 +110,8 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
       text1, text2 = "수동으로 조향하세요", "차선에 가까움"
     elif ss.alertType == "weakLanesAfterTurn/permanent":
       text1, text2 = "수동으로 조향하세요", "차선 확인 어려움"
-  return Alert(text1=text1, text2=text2, size=ss.alertSize.raw, status=ss.alertStatus.raw,
+  return Alert(text1=translate_alert(text1), text2=translate_alert(text2),
+               size=ss.alertSize.raw, status=ss.alertStatus.raw,
                visual_alert=ss.alertHudVisual, alert_type=ss.alertType)
 
 
@@ -172,8 +174,14 @@ class AlertRenderer(Widget):
       self._draw_centered(alert.text2, rect, self.font_regular, ALERT_FONT_SMALL, center_y=False)
 
     else:
-      is_long = len(alert.text1) > 15
+      korean_title = any("가" <= c <= "힣" for c in alert.text1)
+      is_long = len(alert.text1) > 15 or korean_title
       font_size1 = 132 if is_long else 177
+      if korean_title:
+        # Wide glyphs can wrap even in short titles and overlap the subtitle.
+        width = measure_text_cached(self.font_bold, alert.text1, font_size1).x
+        if width > rect.width > 0:
+          font_size1 = max(ALERT_FONT_BIG, int(font_size1 * rect.width / width))
 
       top_offset = 200 if is_long or '\n' in alert.text1 else 270
       title_rect = rl.Rectangle(rect.x, rect.y + top_offset, rect.width, 600)
@@ -188,6 +196,9 @@ class AlertRenderer(Widget):
 
   def _draw_centered(self, text, rect, font, font_size, center_y=True, color=rl.WHITE) -> None:
     text_size = measure_text_cached(font, text, font_size)
+    if text_size.x > rect.width > 0 and any("가" <= c <= "힣" for c in text):
+      font_size = max(1, int(font_size * rect.width / text_size.x))
+      text_size = measure_text_cached(font, text, font_size)
     x = rect.x + (rect.width - text_size.x) / 2
     y = rect.y + ((rect.height - text_size.y) / 2 if center_y else 0)
     rl.draw_text_ex(font, text, rl.Vector2(x, y), font_size, 0, color)

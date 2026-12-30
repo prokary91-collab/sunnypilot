@@ -25,7 +25,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.trips import TripsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.vehicle import VehicleLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.visuals import VisualsLayout
 from openpilot.system.ui.lib.application import gui_app, MousePos
-from openpilot.system.ui.lib.multilang import tr_noop
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.wifi_manager import WifiManager
 from openpilot.system.ui.sunnypilot.lib.styles import style
@@ -72,7 +72,9 @@ class NavButton(Widget):
     is_selected = self.panel_type == self.parent._current_panel
     text_color = OP.TEXT_SELECTED if is_selected else OP.TEXT_NORMAL
     content_x = rect.x + 90
-    text_size = measure_text_cached(self.parent._font_medium, self.panel_info.name, 65)
+    label = tr(self.panel_info.name)
+    font_size = 55
+    text_size = measure_text_cached(self.parent._font_medium, label, font_size)
 
     # Draw background if selected
     if is_selected:
@@ -86,12 +88,16 @@ class NavButton(Widget):
       rl.draw_texture_ex(icon_texture, rl.Vector2(content_x, rect.y + (OP.NAV_BTN_HEIGHT - icon_texture.height) / 2), 0.0, 1.0, rl.WHITE)
       content_x += ICON_SIZE + 20
 
-    # Draw button text (right-aligned)
+    # Leave enough space beside the icon for longer translated names.
+    available = max(1, rect.x + rect.width - content_x - 12)
+    if text_size.x > available:
+      font_size = max(32, int(font_size * available / text_size.x))
+      text_size = measure_text_cached(self.parent._font_medium, label, font_size)
     text_pos = rl.Vector2(
       content_x,
       rect.y + (OP.NAV_BTN_HEIGHT - text_size.y) / 2
     )
-    rl.draw_text_ex(self.parent._font_medium, self.panel_info.name, text_pos, 55, 0, text_color)
+    rl.draw_text_ex(self.parent._font_medium, label, text_pos, font_size, 0, text_color)
 
     # Store button rect for click detection
     self.panel_info.button_rect = rect

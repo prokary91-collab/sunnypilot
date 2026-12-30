@@ -232,7 +232,8 @@ class Sidebar(Widget, SidebarSP):
     rl.draw_rectangle_rounded_lines_ex(metric_rect, 0.3, 10, 2, Colors.METRIC_BORDER)
 
     # Draw label and value
-    labels = [tr(metric.label), tr(metric.value)]
+    # Translate the two-line fault as one phrase so the device name can come first.
+    labels = tr("NO\nPANDA").split("\n") if (metric.label, metric.value) == ("NO", "PANDA") else [tr(metric.label), tr(metric.value)]
     text_y = metric_rect.y + (metric_rect.height / 2 - len(labels) * FONT_SIZE * FONT_SCALE)
     for text in labels:
       text_size = measure_text_cached(self._font_bold, text, FONT_SIZE)
