@@ -334,5 +334,10 @@ def merge_po(po_path: str | Path, pot_path: str | Path) -> None:
     else:
       merged.append(pot_e)
 
+  # Some UI strings come from selfdriveState and sunnypilot sources outside
+  # the upstream template. Keep only explicitly marked supplemental entries.
+  template_ids = {entry.msgid for entry in pot_entries}
+  merged.extend(entry for entry in po_entries
+                if entry.msgid not in template_ids and "#. sunnypilot-extra" in entry.comments)
   merged.sort(key=lambda e: e.msgid)
   write_po(po_path, _build_po_header(language), merged)

@@ -45,7 +45,7 @@ class DisplayLayout(Widget):
       max_value=15,
       value_change_step=1,
       value_map=ONROAD_BRIGHTNESS_TIMER_VALUES,
-      label_callback=lambda value: f"{value} s" if value < 60 else f"{int(value/60)} m",
+      label_callback=lambda value: tr("{} s").format(value) if value < 60 else tr("{} m").format(int(value / 60)),
       inline=True
     )
     self._interactivity_timeout = option_item_sp(
@@ -58,7 +58,7 @@ class DisplayLayout(Widget):
       max_value=120,
       value_change_step=10,
       label_callback=lambda value: (tr("Default") if not value or value == 0 else
-                                    f"{value} s" if value < 60 else f"{int(value/60)} m"),
+                                    tr("{} s").format(value) if value < 60 else tr("{} m").format(int(value / 60))),
       inline=True
     )
     self._screensaver_toggle = toggle_item_sp(
@@ -73,7 +73,7 @@ class DisplayLayout(Widget):
       min_value=60,
       max_value=600,
       value_change_step=60,
-      label_callback=lambda value: f"{int(value/60)} m"
+      label_callback=lambda value: tr("{} m").format(int(value / 60))
     )
     items = [
       self._onroad_brightness,

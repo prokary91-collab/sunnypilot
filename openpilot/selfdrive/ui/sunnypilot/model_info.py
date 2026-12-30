@@ -9,6 +9,7 @@ import os
 import time
 
 from openpilot.common.hardware.hw import Paths
+from openpilot.system.ui.lib.multilang import tr
 from openpilot.selfdrive.ui.ui_state import ui_state, ChestnutState
 from openpilot.sunnypilot.models.fetcher import get_cached_bundles
 from openpilot.sunnypilot.models.helpers import get_active_source, get_selected_bundle, resolve_bundle_by_ref
@@ -43,7 +44,7 @@ def default_model(source: str) -> str:
 
 
 def default_model_name(source: str) -> str:
-  return f"{default_model(source)} (Default)"
+  return tr("{} (Default)").format(default_model(source))
 
 
 def big_model_state() -> str | None:
