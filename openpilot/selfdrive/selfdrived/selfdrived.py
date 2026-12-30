@@ -32,7 +32,6 @@ from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.controller import IntelligentCruiseButtonManagement
 from openpilot.sunnypilot.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
-from openpilot.sunnypilot.selfdrive.selfdrived.lane_watch import LaneWatch
 
 REPLAY = "REPLAY" in os.environ
 SIMULATION = "SIMULATION" in os.environ
@@ -176,7 +175,6 @@ class SelfdriveD:
       self.events.add(EventName.dashcamMode, static=True)
 
     self.events_sp = EventsSP()
-    self.lane_watch = LaneWatch() if self.CP.carFingerprint == "HYUNDAI_ELANTRA_HEV_2024" else None
     self.events_sp_prev = []
 
     self.mads = ModularAssistiveDrivingSystem(self)
@@ -335,22 +333,6 @@ class SelfdriveD:
         self.events.add(EventName.calibrationRecalibrating)
       else:
         self.events.add(EventName.calibrationInvalid)
-
-    # Supplemental assisted-driving prompts. Keep stock LDW and all control paths independent.
-    if self.lane_watch is not None:
-      watch = self.lane_watch
-      model = self.sm['modelV2']
-      if (not self.sm['carControl'].latActive or not CS.canValid or cal_status != log.ExtrinsicsCalibration.Status.calibrated
-          or not self.sm.all_checks(['modelV2', 'carControl', 'extrinsicsCalibration'])
-          or (self.sm.frame - self.sm.recv_frame['modelV2']) * DT_CTRL > watch.MAX_GAP):
-        watch.reset()
-      elif self.sm.updated['modelV2']:
-        watch.update(self.sm.logMonoTime['modelV2'] * 1e-9, model, CS, active=True,
-                     changing=model.meta.laneChangeState != LaneChangeState.off)
-      if watch.warning == "turn":
-        self.events_sp.add(custom.OnroadEventSP.EventName.weakLanesAfterTurn)
-      elif watch.warning:
-        self.events_sp.add(custom.OnroadEventSP.EventName.assistedLaneProximity)
 
     # Lane departure warning
     if self.is_ldw_enabled and self.sm.valid['driverAssistance']:
