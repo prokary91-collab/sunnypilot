@@ -53,8 +53,11 @@ class HtmlElement:
   font_weight: FontWeight
   margin_top: int
   margin_bottom: int
-  line_height: float = 0.9  # matches Qt visually, unsure why not default 1.2
   indent_level: int = 0
+
+  @property
+  def line_height(self) -> float:
+    return 1.18 if gui_app.korean_ui else 0.9
 
 
 class HtmlRenderer(Widget):
@@ -72,6 +75,7 @@ class HtmlRenderer(Widget):
 
     self._cached_height: float | None = None
     self._cached_width: int = -1
+    self._cached_korean = gui_app.korean_ui
 
     # Base paragraph size (Qt stylesheet default is 48px in offroad alerts)
     base_p_size = int(text_size.get(ElementType.P, 48))
@@ -177,6 +181,11 @@ class HtmlRenderer(Widget):
 
     self.elements.append(element)
 
+  def _lines(self, element: HtmlElement, font: rl.Font, width: float) -> list[str]:
+    if gui_app.korean_ui and not self._center_text:
+      width -= max(element.indent_level - 1, 0) * LIST_INDENT_PX
+    return wrap_text(font, element.content, element.font_size, max(1, int(width)))
+
   def _render(self, rect: rl.Rectangle):
     # TODO: speed up by removing duplicate calculations across renders
     current_y = rect.y
@@ -194,7 +203,7 @@ class HtmlRenderer(Widget):
 
       if element.content:
         font = self._get_font(element.font_weight)
-        wrapped_lines = wrap_text(font, element.content, element.font_size, int(content_width))
+        wrapped_lines = self._lines(element, font, content_width)
 
         for line in wrapped_lines:
           # Use FONT_SCALE from wrapped raylib text functions to match what is drawn
@@ -207,7 +216,7 @@ class HtmlRenderer(Widget):
 
           if self._center_text:
             text_width = measure_text_cached(font, line, element.font_size).x
-            text_x = rect.x + (rect.width - text_width) / 2
+            text_x = rect.x + (rect.width - text_width) / 2 - (padding if gui_app.korean_ui else 0)
           else:  # left align
             text_x = rect.x + (max(element.indent_level - 1, 0) * LIST_INDENT_PX)
 
@@ -221,7 +230,7 @@ class HtmlRenderer(Widget):
     return current_y - rect.y
 
   def get_total_height(self, content_width: int) -> float:
-    if self._cached_height is not None and self._cached_width == content_width:
+    if self._cached_height is not None and self._cached_width == content_width and self._cached_korean == gui_app.korean_ui:
       return self._cached_height
 
     total_height = 0.0
@@ -237,7 +246,7 @@ class HtmlRenderer(Widget):
 
       if element.content:
         font = self._get_font(element.font_weight)
-        wrapped_lines = wrap_text(font, element.content, element.font_size, int(usable_width))
+        wrapped_lines = self._lines(element, font, usable_width)
 
         for _ in wrapped_lines:
           total_height += element.font_size * FONT_SCALE * element.line_height
@@ -247,6 +256,7 @@ class HtmlRenderer(Widget):
     # Store result in cache
     self._cached_height = total_height
     self._cached_width = content_width
+    self._cached_korean = gui_app.korean_ui
 
     return total_height
 

@@ -73,7 +73,7 @@ class NavButton(Widget):
     text_color = OP.TEXT_SELECTED if is_selected else OP.TEXT_NORMAL
     content_x = rect.x + 90
     label = tr(self.panel_info.name)
-    font_size = 55
+    font_size = 44 if gui_app.korean_ui else 55
     text_size = measure_text_cached(self.parent._font_medium, label, font_size)
 
     # Draw background if selected
@@ -90,7 +90,7 @@ class NavButton(Widget):
 
     # Leave enough space beside the icon for longer translated names.
     available = max(1, rect.x + rect.width - content_x - 12)
-    if text_size.x > available:
+    if not gui_app.korean_ui and text_size.x > available:
       font_size = max(32, int(font_size * available / text_size.x))
       text_size = measure_text_cached(self.parent._font_medium, label, font_size)
     text_pos = rl.Vector2(

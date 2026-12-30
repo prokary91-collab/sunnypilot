@@ -234,7 +234,8 @@ class Sidebar(Widget, SidebarSP):
     # Draw label and value
     # Translate the two-line fault as one phrase so the device name can come first.
     labels = tr("NO\nPANDA").split("\n") if (metric.label, metric.value) == ("NO", "PANDA") else [tr(metric.label), tr(metric.value)]
-    text_y = metric_rect.y + (metric_rect.height / 2 - len(labels) * FONT_SIZE * FONT_SCALE)
+    line_gap = 6 if gui_app.korean_ui else 0
+    text_y = metric_rect.y + (metric_rect.height / 2 - len(labels) * FONT_SIZE * FONT_SCALE) - (len(labels) - 1) * line_gap / 2
     for text in labels:
       text_size = measure_text_cached(self._font_bold, text, FONT_SIZE)
       text_y += text_size.y
@@ -243,3 +244,4 @@ class Sidebar(Widget, SidebarSP):
         text_y
       )
       rl.draw_text_ex(self._font_bold, text, text_pos, FONT_SIZE, 0, Colors.WHITE)
+      text_y += line_gap

@@ -52,13 +52,14 @@ class FirehoseLayout(FirehoseLayoutBase):
     # Title (centered)
     title_text = tr(TITLE)  # live translate
     title_font = gui_app.font(FontWeight.MEDIUM)
-    text_width = measure_text_cached(title_font, title_text, 100).x
+    title_size = 54 if gui_app.korean_ui else 100
+    text_width = measure_text_cached(title_font, title_text, title_size).x
     title_x = rect.x + (rect.width - text_width) / 2
-    rl.draw_text_ex(title_font, title_text, rl.Vector2(title_x, y), 100, 0, rl.WHITE)
-    y += 200
+    rl.draw_text_ex(title_font, title_text, rl.Vector2(title_x, y), title_size, 0, rl.WHITE)
+    y += 120 if gui_app.korean_ui else 200
 
     # Description
-    y = self._draw_wrapped_text(x, y, w, tr(DESCRIPTION), gui_app.font(FontWeight.NORMAL), 45, rl.WHITE)
+    y = self._draw_wrapped_text(x, y, w, tr(DESCRIPTION), gui_app.font(FontWeight.NORMAL), 36 if gui_app.korean_ui else 45, rl.WHITE)
     y += 40 + 20
 
     # Separator
@@ -67,7 +68,7 @@ class FirehoseLayout(FirehoseLayoutBase):
 
     # Status
     status_text, status_color = self._get_status()
-    y = self._draw_wrapped_text(x, y, w, status_text, gui_app.font(FontWeight.BOLD), 60, status_color)
+    y = self._draw_wrapped_text(x, y, w, status_text, gui_app.font(FontWeight.BOLD), 44 if gui_app.korean_ui else 60, status_color)
     y += 20 + 20
 
     # TODO: add back once reliable
@@ -83,7 +84,7 @@ class FirehoseLayout(FirehoseLayoutBase):
     y += 30 + 20
 
     # Instructions
-    y = self._draw_wrapped_text(x, y, w, tr(INSTRUCTIONS), gui_app.font(FontWeight.NORMAL), 40, self.LIGHT_GRAY)
+    y = self._draw_wrapped_text(x, y, w, tr(INSTRUCTIONS), gui_app.font(FontWeight.NORMAL), 36 if gui_app.korean_ui else 40, self.LIGHT_GRAY)
 
     # bottom margin + remove effect of scroll offset
     return int(round(y - self._scroll_panel.offset + 40))
@@ -92,5 +93,5 @@ class FirehoseLayout(FirehoseLayoutBase):
     wrapped = wrap_text(font, text, font_size, width)
     for line in wrapped:
       rl.draw_text_ex(font, line, rl.Vector2(x, y), font_size, 0, color)
-      y += font_size * FONT_SCALE
+      y += font_size * FONT_SCALE * (1.18 if gui_app.korean_ui else 1.0)
     return round(y)

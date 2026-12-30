@@ -1,9 +1,10 @@
 import unittest
+from unittest.mock import patch
 from importlib.resources import as_file
 
 from PIL import ImageFont
-from openpilot.system.ui.lib.application import FONT_DIR, NOTO_FONTS
-from openpilot.system.ui.lib.multilang import TRANSLATIONS_DIR, load_translations
+from openpilot.system.ui.lib.application import FONT_DIR, KOREAN_ONROAD_FONT, NOTO_FONTS, gui_app
+from openpilot.system.ui.lib.multilang import TRANSLATIONS_DIR, load_translations, multilang
 
 
 class TestKoreanFont(unittest.TestCase):
@@ -14,7 +15,12 @@ class TestKoreanFont(unittest.TestCase):
     self.assertEqual(translations["REFRESH"], "새로고침")
     values = list(translations.values()) + [v for forms in plurals.values() for v in forms]
     required = set("".join(values)) | set("●|")
-    with as_file(FONT_DIR.joinpath(NOTO_FONTS["ko"])) as path:
+    for name in (NOTO_FONTS["ko"], KOREAN_ONROAD_FONT):
+      with self.subTest(name=name):
+        self._check_face(name, required)
+
+  def _check_face(self, name, required):
+    with as_file(FONT_DIR.joinpath(name)) as path:
       font = ImageFont.truetype(str(path), 48)
       # FreeType renders a missing glyph as .notdef, while raylib uses '?'.
       def raster(char):
@@ -24,3 +30,26 @@ class TestKoreanFont(unittest.TestCase):
       missing = {raster("\uffff"), raster("?")}
       unsupported = {c for c in required if not c.isspace() and c != "?" and raster(c) in missing}
       self.assertFalse(unsupported, f"Missing glyphs in Korean UI: {''.join(sorted(unsupported))}")
+
+  def test_navigation_width(self):
+    translations, _ = load_translations(TRANSLATIONS_DIR.joinpath("app_ko.po"))
+    with as_file(FONT_DIR.joinpath(NOTO_FONTS["ko"])) as path:
+      font = ImageFont.truetype(str(path), 1000)
+      # 400 px row minus left inset, icon, gap and right margin, at the larger UI scale.
+      available = 400 - 90 - 70 - 20 - 12
+      scale = 44 * 1.242 / sum(font.getmetrics())
+      for key in ("Device", "Network", "sunnylink", "Toggles", "Software", "Models", "Steering", "Cruise", "Visuals",
+                  "Display", "OSM", "Trips", "Vehicle", "Firehose", "Developer"):
+        width = sum(font.getlength(c) for c in translations.get(key, key)) * scale
+        self.assertLessEqual(width, available, key)
+
+  def test_driving_font_scope(self):
+    offroad, onroad = object(), object()
+    cached = {NOTO_FONTS["ko"]: offroad, KOREAN_ONROAD_FONT: onroad}
+    with patch.object(multilang, "_language", "ko"), patch.object(gui_app, "_fallback_fonts", cached):
+      self.assertIs(gui_app.fallback_font(), offroad)
+      with gui_app.onroad_fonts(True):
+        self.assertFalse(gui_app.korean_ui)
+        self.assertIs(gui_app.fallback_font(), onroad)
+      self.assertTrue(gui_app.korean_ui)
+      self.assertIs(gui_app.fallback_font(), offroad)

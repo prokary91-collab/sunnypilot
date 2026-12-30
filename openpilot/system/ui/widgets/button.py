@@ -104,6 +104,7 @@ class Button(Widget):
     self._border_radius = border_radius
     self._background_color = BUTTON_BACKGROUND_COLORS[self._button_style]
 
+    self._default_size = font_size == DEFAULT_BUTTON_FONT_SIZE and button_style != ButtonStyle.KEYBOARD
     self._label = Label(text, font_size, font_weight, text_alignment, text_padding=text_padding,
                         text_color=BUTTON_TEXT_COLOR[self._button_style], icon=icon, elide_right=elide_right)
 
@@ -136,6 +137,8 @@ class Button(Widget):
       rl.draw_rectangle_rounded_lines_ex(self._rect, roundness, 10, 2, rl.WHITE)
     else:
       rl.draw_rectangle_rounded(self._rect, roundness, 10, self._background_color)
+    if self._default_size:
+      self._label.set_font_size(40 if gui_app.korean_ui else DEFAULT_BUTTON_FONT_SIZE)
     self._label.render(self._rect)
 
 
@@ -170,6 +173,8 @@ class ButtonRadio(Button):
   def _render(self, _):
     roundness = self._border_radius / (min(self._rect.width, self._rect.height) / 2)
     rl.draw_rectangle_rounded(self._rect, roundness, 10, self._background_color)
+    if self._default_size:
+      self._label.set_font_size(40 if gui_app.korean_ui else DEFAULT_BUTTON_FONT_SIZE)
     self._label.render(self._rect)
 
     if self._icon and self.selected:

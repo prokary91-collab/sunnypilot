@@ -7,7 +7,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.confirm_dialog import alert_dialog
-from openpilot.system.ui.widgets.button import Button, ButtonStyle
+from openpilot.system.ui.widgets.button import Button, ButtonStyle, DEFAULT_BUTTON_FONT_SIZE
 from openpilot.system.ui.widgets.label import Label
 
 
@@ -15,10 +15,11 @@ class SetupWidget(Widget):
   def __init__(self):
     super().__init__()
     self._open_settings_callback = None
-    self._pair_device_btn = Button(lambda: tr("Pair device"), self._show_pairing, button_style=ButtonStyle.PRIMARY)
+    button_size = 40 if gui_app.korean_ui else DEFAULT_BUTTON_FONT_SIZE
+    self._pair_device_btn = Button(lambda: tr("Pair device"), self._show_pairing, font_size=button_size, button_style=ButtonStyle.PRIMARY)
     self._open_settings_btn = Button(lambda: tr("Open"), lambda: self._open_settings_callback() if self._open_settings_callback else None,
-                                     button_style=ButtonStyle.PRIMARY)
-    self._firehose_label = Label(lambda: tr("Firehose Mode"), font_weight=FontWeight.MEDIUM, font_size=64)
+                                     font_size=button_size, button_style=ButtonStyle.PRIMARY)
+    self._firehose_label = Label(lambda: tr("Firehose Mode"), font_weight=FontWeight.MEDIUM, font_size=54 if gui_app.korean_ui else 64)
     self._fire_icon = gui_app.texture("icons/fire.png", 64, 64)
 
   def set_open_settings_callback(self, callback):
@@ -41,16 +42,17 @@ class SetupWidget(Widget):
 
     # Title
     font = gui_app.font(FontWeight.BOLD)
-    rl.draw_text_ex(font, tr("Finish Setup"), rl.Vector2(x, y), 75, 0, rl.WHITE)
+    rl.draw_text_ex(font, tr("Finish Setup"), rl.Vector2(x, y), 54 if gui_app.korean_ui else 75, 0, rl.WHITE)
     y += 113  # 75 + 38 spacing
 
     # Description
     desc = tr("Pair your device with comma connect (connect.comma.ai) and claim your comma prime offer.")
     light_font = gui_app.font(FontWeight.NORMAL)
-    wrapped = wrap_text(light_font, desc, 50, int(w))
+    size = 36 if gui_app.korean_ui else 50
+    wrapped = wrap_text(light_font, desc, size, int(w))
     for line in wrapped:
-      rl.draw_text_ex(light_font, line, rl.Vector2(x, y), 50, 0, rl.WHITE)
-      y += 50 * FONT_SCALE
+      rl.draw_text_ex(light_font, line, rl.Vector2(x, y), size, 0, rl.WHITE)
+      y += size * FONT_SCALE * (1.15 if gui_app.korean_ui else 1.0)
 
     button_rect = rl.Rectangle(x, y + 30, w, 200)
     self._pair_device_btn.render(button_rect)
@@ -75,11 +77,12 @@ class SetupWidget(Widget):
     # Description
     desc_font = gui_app.font(FontWeight.NORMAL)
     desc_text = tr("Maximize your training data uploads to improve openpilot's driving models.")
-    wrapped_desc = wrap_text(desc_font, desc_text, 40, int(w))
+    size = 36 if gui_app.korean_ui else 40
+    wrapped_desc = wrap_text(desc_font, desc_text, size, int(w))
 
     for line in wrapped_desc:
-      rl.draw_text_ex(desc_font, line, rl.Vector2(x, y), 40, 0, rl.WHITE)
-      y += 40 * FONT_SCALE
+      rl.draw_text_ex(desc_font, line, rl.Vector2(x, y), size, 0, rl.WHITE)
+      y += size * FONT_SCALE * (1.15 if gui_app.korean_ui else 1.0)
 
     y += spacing
 

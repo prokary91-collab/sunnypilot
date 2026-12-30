@@ -70,11 +70,12 @@ FONT_SCALE = 1.242 if BIG_UI else 1.16
 ASSETS_DIR = files("openpilot.selfdrive").joinpath("assets")
 FONT_DIR = ASSETS_DIR.joinpath("fonts")
 EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
+KOREAN_ONROAD_FONT = "NanumGothic-Regular.ttf"
 NOTO_FONTS = {
   "ja": "NotoSansCJKjp-Regular.otf",
   # The old CJK subset only covered the original catalog's Korean syllables.
   # Keep the full face on disk but rasterize just the requested UI codepoints.
-  "ko": "NanumGothic-Regular.ttf",
+  "ko": "Pretendard-Medium.otf",
   "th": "NotoSansThai-Regular.ttf",
   "zh-CHS": "NotoSansCJKsc-Regular.otf",
   "zh-CHT": "NotoSansCJKtc-Regular.otf",
@@ -110,6 +111,9 @@ class TextAlignmentVertical(IntEnum):
 def font_fallback(font: rl.Font) -> rl.Font:
   """Use a language-specific fallback for scripts not covered by Inter."""
   if multilang.requires_font_fallback():
+    # The language picker needs the original multilingual glyph atlas.
+    if gui_app.korean_ui and font is gui_app.font(FontWeight.UNIFONT):
+      return font
     return gui_app.fallback_font()
   return font
 
@@ -198,6 +202,7 @@ class GuiApplication(GuiApplicationExt):
     self._set_log_callback()
 
     self._fonts: dict[FontWeight, rl.Font] = {}
+    self._onroad_fonts = False
     self._fallback_fonts: dict[str, rl.Font] = {}
     self._font_chars: set[str] = set()
     self._width = width if width is not None else GuiApplication._default_width()
@@ -672,18 +677,33 @@ class GuiApplication(GuiApplicationExt):
   def font_chars(self) -> set[str]:
     return self._font_chars
 
+  @property
+  def korean_ui(self) -> bool:
+    return multilang.language == "ko" and not self._onroad_fonts
+
+  @contextmanager
+  def onroad_fonts(self, active: bool):
+    # Keep the driving HUD and alerts on their existing face and metrics.
+    previous = self._onroad_fonts
+    self._onroad_fonts = active
+    try:
+      yield
+    finally:
+      self._onroad_fonts = previous
+
   def fallback_font(self) -> rl.Font:
     language = multilang.language
-    if language not in self._fallback_fonts:
+    face = KOREAN_ONROAD_FONT if language == "ko" and self._onroad_fonts else NOTO_FONTS[language]
+    if face not in self._fallback_fonts:
       chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
       codepoints = sorted(map(ord, chars))
       with as_file(FONT_DIR) as fspath:
-        font = rl.load_font_ex((fspath / NOTO_FONTS[language]).as_posix(), 48,
+        font = rl.load_font_ex((fspath / face).as_posix(), 48,
                                codepoints, len(codepoints))
       rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
-      self._fallback_fonts[language] = font
-    return self._fallback_fonts[language]
+      self._fallback_fonts[face] = font
+    return self._fallback_fonts[face]
 
   @property
   def width(self):
@@ -713,6 +733,9 @@ class GuiApplication(GuiApplicationExt):
         self._fonts[font_weight_file] = font
     if multilang.requires_font_fallback():
       self.fallback_font()
+      if self.korean_ui:
+        with self.onroad_fonts(True):
+          self.fallback_font()
 
   def _patch_text_functions(self):
     # Wrap raylib text APIs to apply a global text size scale so our px sizes match Qt

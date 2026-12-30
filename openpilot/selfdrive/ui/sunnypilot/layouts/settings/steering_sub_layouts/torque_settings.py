@@ -195,7 +195,7 @@ class TorqueSettingsLayout(Widget):
       tr("Select Torque Control Tune Version"),
       folders,
       current_ref=current_label,
-      option_font_weight=FontWeight.UNIFONT,
+      option_font_weight=FontWeight.NORMAL if gui_app.korean_ui else FontWeight.UNIFONT,
       on_exit=handle_selection,
     )
     gui_app.push_widget(self._torque_version_dialog)

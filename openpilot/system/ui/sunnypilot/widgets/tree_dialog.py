@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import raylib_nb as rl
 from openpilot.common.params import Params
 from openpilot.system.ui.lib.application import TextAlignment
-from openpilot.system.ui.lib.application import FontWeight
+from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import DialogResult
 from openpilot.system.ui.widgets.button import Button, ButtonStyle, BUTTON_PRESSED_BACKGROUND_COLORS
@@ -213,7 +213,6 @@ class TreeOptionDialog(MultiOptionDialog):
 
     # Title on the left
     title_rect = rl.Rectangle(dialog_content_rect.x + 50, dialog_content_rect.y + 50, dialog_content_rect.width * 0.5, 70)
-    gui_label(title_rect, self.title, 70, font_weight=FontWeight.BOLD)
 
     # Search bar on the top right
     search_width = dialog_content_rect.width * self._search_width
@@ -222,6 +221,9 @@ class TreeOptionDialog(MultiOptionDialog):
     search_y = dialog_content_rect.y + 40  # align roughly with title
 
     self._search_rect = rl.Rectangle(search_x, search_y, search_width, search_height)
+    if gui_app.korean_ui:
+      title_rect.width = max(0, search_x - title_rect.x - 20)
+    gui_label(title_rect, self.title, 54 if gui_app.korean_ui else 70, font_weight=FontWeight.BOLD)
 
     # Draw search field
     inset = 4
@@ -255,7 +257,7 @@ class TreeOptionDialog(MultiOptionDialog):
     if self.query:
       text_start_x = outer_x + 45
       text_rect = rl.Rectangle(text_start_x, input_rect.y, input_rect.x + input_rect.width - text_start_x - 10, input_rect.height)
-      gui_label(text_rect, self.query, 70, font_weight=FontWeight.MEDIUM)
+      gui_label(text_rect, self.query, 44 if gui_app.korean_ui else 70, font_weight=FontWeight.MEDIUM)
 
     options_top = self._search_rect.y + self._search_rect.height + 40
     options_area_rect = rl.Rectangle(dialog_content_rect.x + 50, options_top, dialog_content_rect.width - 100,

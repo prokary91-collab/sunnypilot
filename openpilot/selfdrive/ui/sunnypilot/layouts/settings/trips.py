@@ -84,7 +84,8 @@ class TripsLayout(Widget):
 
     # Title
     title_font = gui_app.font(FontWeight.BOLD)
-    rl.draw_text_ex(title_font, title, rl.Vector2(x + 60, y + 30), 50 * FONT_SCALE, 0, rl.Color(200, 200, 200, 255))
+    ko = gui_app.korean_ui
+    rl.draw_text_ex(title_font, title, rl.Vector2(x + 60, y + 30), 44 if ko else 50 * FONT_SCALE, 0, rl.Color(200, 200, 200, 255))
 
     # Internal content area
     # Center the content block (Icon + Value + Unit) vertically
@@ -113,6 +114,15 @@ class TripsLayout(Widget):
 
       # Icon
       icon_x = center_x - (icon.width / 2)
+      if ko:
+        # The raylib wrapper already applies FONT_SCALE. Place each row relative to the card.
+        icon_y = y + height * 0.36 - icon.height / 2
+        rl.draw_texture_ex(icon, rl.Vector2(icon_x, icon_y), 0.0, 1.0, rl.WHITE)
+        for text, font, size, center_y, color in ((value, number_font, 64, 0.64, rl.WHITE), (unit, unit_font, 38, 0.86, color_unit)):
+          bounds = measure_text_cached(font, text, size)
+          pos = rl.Vector2(center_x - bounds.x / 2, y + height * center_y - bounds.y / 2)
+          rl.draw_text_ex(font, text, pos, size, 0, color)
+        return
       icon_y = content_y + 60
       rl.draw_texture_ex(icon, rl.Vector2(icon_x, icon_y), 0.0, 1.0, rl.WHITE)
 

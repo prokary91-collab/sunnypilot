@@ -4,7 +4,7 @@ import time
 from openpilot.common.qrcode import make_texture
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.ui.widgets import Widget
-from openpilot.system.ui.lib.application import FontWeight, gui_app
+from openpilot.system.ui.lib.application import FONT_SCALE, FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -43,6 +43,17 @@ class PairingDialog(Widget):
     if ui_state.prime_state.is_paired():
       gui_app.pop_widget()
 
+  def _pairing_title(self) -> str:
+    return tr("Pair your device to your comma account")
+
+  @staticmethod
+  def _draw_lines(font: rl.Font, lines: list[str], x: float, y: float, size: int, advance: float) -> None:
+    if gui_app.korean_ui:
+      for idx, line in enumerate(lines):
+        rl.draw_text_ex(font, line, rl.Vector2(x, y + idx * advance), size, 0.0, rl.BLACK)
+    else:
+      rl.draw_text_ex(font, "\n".join(lines), rl.Vector2(x, y), size, 0.0, rl.BLACK)
+
   def _render(self, rect: rl.Rectangle) -> int:
     rl.clear_background(rl.Color(224, 224, 224, 255))
 
@@ -61,13 +72,15 @@ class PairingDialog(Widget):
     y += close_size + 40
 
     # Title
-    title = tr("Pair your device to your comma account")
+    title = self._pairing_title()
     title_font = gui_app.font(FontWeight.NORMAL)
     left_width = int(content_rect.width * 0.5 - 15)
 
-    title_wrapped = wrap_text(title_font, title, 75, left_width)
-    rl.draw_text_ex(title_font, "\n".join(title_wrapped), rl.Vector2(content_rect.x, y), 75, 0.0, rl.BLACK)
-    y += len(title_wrapped) * 75 + 60
+    title_size = 54 if gui_app.korean_ui else 75
+    title_advance = title_size * FONT_SCALE * 1.12 if gui_app.korean_ui else title_size
+    title_wrapped = wrap_text(title_font, title, title_size, left_width)
+    self._draw_lines(title_font, title_wrapped, content_rect.x, y, title_size, title_advance)
+    y += len(title_wrapped) * title_advance + (36 if gui_app.korean_ui else 60)
 
     # Two columns: instructions and QR code
     remaining_height = content_rect.height - (y - content_rect.y)
@@ -84,13 +97,17 @@ class PairingDialog(Widget):
 
     return -1
 
-  def _render_instructions(self, rect: rl.Rectangle) -> None:
-    instructions = [
+  def _pairing_steps(self) -> list[str]:
+    return [
       tr("Go to https://connect.comma.ai on your phone"),
       tr("Click \"add new device\" and scan the QR code on the right"),
       tr("Bookmark connect.comma.ai to your home screen to use it like an app"),
     ]
 
+  def _render_instructions(self, rect: rl.Rectangle) -> None:
+    instructions = self._pairing_steps()
+    size = 36 if gui_app.korean_ui else 47
+    advance = size * FONT_SCALE * 1.14 if gui_app.korean_ui else size
     font = gui_app.font(FontWeight.BOLD)
     y = rect.y
 
@@ -100,8 +117,8 @@ class PairingDialog(Widget):
       text_x = rect.x + circle_radius * 2 + 40
       text_width = rect.width - (circle_radius * 2 + 40)
 
-      wrapped = wrap_text(font, text, 47, int(text_width))
-      text_height = len(wrapped) * 47
+      wrapped = wrap_text(font, text, size, int(text_width))
+      text_height = len(wrapped) * advance
       circle_y = y + text_height // 2
 
       # Circle and number
@@ -111,8 +128,8 @@ class PairingDialog(Widget):
       rl.draw_text_ex(font, number, rl.Vector2(int(circle_x - number_size.x // 2), int(circle_y - number_size.y // 2)), 30, 0, rl.WHITE)
 
       # Text
-      rl.draw_text_ex(font, "\n".join(wrapped), rl.Vector2(text_x, y), 47, 0.0, rl.BLACK)
-      y += text_height + 50
+      self._draw_lines(font, wrapped, text_x, y, size, advance)
+      y += text_height + (24 if gui_app.korean_ui else 50)
 
   def _render_qr_code(self, rect: rl.Rectangle) -> None:
     if not self.qr_texture:
