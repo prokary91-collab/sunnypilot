@@ -90,6 +90,22 @@ class EventsSP(EventsBase):
 
 EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
   # sunnypilot
+  # Source-gated by latActive. MADS may steer while longitudinal control is off.
+  # Yield to driver monitoring, saturation and existing higher-priority alerts.
+  EventNameSP.assistedLaneProximity: {
+    ET.PERMANENT: Alert(
+      "Take Control", "Close to lane line",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOWER, VisualAlert.steerRequired, AudibleAlert.prompt, 1.),
+  },
+
+  EventNameSP.weakLanesAfterTurn: {
+    ET.PERMANENT: Alert(
+      "Take Control", "Lane lines unclear",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOWER, VisualAlert.steerRequired, AudibleAlert.prompt, 1.),
+  },
+
   EventNameSP.lkasEnable: {
     ET.ENABLE: EngagementAlert(AudibleAlert.engage),
   },

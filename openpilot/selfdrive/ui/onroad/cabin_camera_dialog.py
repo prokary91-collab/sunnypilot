@@ -1,23 +1,51 @@
+import math
+import time
+
 import numpy as np
 import raylib_nb as rl
+from openpilot.cereal import log, messaging
+from openpilot.selfdrive.monitoring.policy import DRIVER_MONITOR_SETTINGS, face_orientation_from_model
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.selfdrive.ui.onroad.cameraview import CameraView
 from openpilot.selfdrive.ui.onroad.driver_state import DriverStateRenderer
+from openpilot.selfdrive.ui.onroad.parked_pose import ParkedPose, valid_face
 from openpilot.selfdrive.ui.ui_state import ui_state, device
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import multilang, tr
 from openpilot.system.ui.widgets.label import gui_label
+
+
+def saved_rpy():
+  # Preview mode has no live road calibration. Do not trust zero-filled demo angles.
+  try:
+    raw = ui_state.params.get("CalibrationParams")
+    if raw:
+      event = messaging.log_from_bytes(raw, log.Event)
+      cal = event.extrinsicsCalibration
+      rpy = tuple(cal.rpyCalib)
+      if cal.calStatus == log.ExtrinsicsCalibration.Status.calibrated and len(rpy) == 3 and all(map(math.isfinite, rpy)):
+        return rpy
+  except Exception:
+    # Invalid settings must not prevent the camera preview from opening.
+    return None
+  return None
 
 
 class CabinCameraDialog(CameraView):
   def __init__(self):
     super().__init__("camerad", VisionStreamType.VISION_STREAM_CABIN)
     self.driver_state_renderer = DriverStateRenderer()
+    self.pose_check = ParkedPose()
+    self.rpy = saved_rpy()
+    self.dm_limits = DRIVER_MONITOR_SETTINGS()
+    # Lowest possible downward boundary after pose learning in this revision.
+    self.pitch_floor = math.degrees(self.dm_limits._PITCH_MIN_OFFSET - self.dm_limits._POSE_PITCH_THRESHOLD_SLACK)
     # TODO: this can grow unbounded, should be given some thought
     device.add_interactive_timeout_callback(gui_app.pop_widget)
     ui_state.params.put_bool("IsDriverViewEnabled", True, block=True)
 
   def hide_event(self):
+    self.pose_check.reset()
     super().hide_event()
     ui_state.params.put_bool("IsDriverViewEnabled", False, block=True)
     self.close()
@@ -32,7 +60,12 @@ class CabinCameraDialog(CameraView):
   def _render(self, rect):
     super()._render(rect)
 
+    if ui_state.started or ui_state.ignition:
+      self.pose_check.reset()
+      return -1
+
     if not self.frame:
+      self.pose_check.reset()
       gui_label(
         rect,
         tr("camera starting"),
@@ -42,17 +75,34 @@ class CabinCameraDialog(CameraView):
       )
       return -1
 
-    self._draw_face_detection(rect)
-    self.driver_state_renderer.render(rect)
-
+    sm = ui_state.sm
+    state = sm["driverStateV2"]
+    # Use the same seat as DriverStateRenderer. In demo mode the DM packet
+    # may be invalid because on-road services are not running.
+    right = sm["driverMonitoringState"].isRHD
+    driver = state.rightDriverData if right else state.leftDriverData
+    now = time.monotonic()
+    pitch = None
+    current = sm.alive["driverStateV2"] and sm.valid["driverStateV2"] and sm.alive["driverMonitoringState"]
+    if current and valid_face(driver):
+      self._draw_face_detection(rect, driver)
+      self.driver_state_renderer.render(rect)
+      if (self.rpy is not None and driver.faceProb > self.dm_limits._FACE_THRESHOLD and
+          max(driver.faceOrientationStd[0], driver.faceOrientationStd[1]) < self.dm_limits._HI_STD_THRESHOLD):
+        pitch = math.degrees(face_orientation_from_model(driver.faceOrientation, driver.facePosition, self.rpy)[0])
+    self.pose_check.add(now, state.frameId, right, pitch)
+    korean = multilang.language.startswith("ko")
+    if self.rpy is None:
+      caption = "보정 정보 없음" if korean else "No saved calibration. Pitch unavailable"
+    else:
+      caption = self.pose_check.caption(now, korean, self.pitch_floor)
+    banner = rl.Rectangle(rect.x, rect.y, rect.width, 86)
+    rl.draw_rectangle_rec(banner, rl.Color(0, 0, 0, 175))
+    gui_label(banner, caption, font_size=42, alignment=TextAlignment.CENTER)
     return -1
 
-  def _draw_face_detection(self, rect: rl.Rectangle) -> None:
-    driver_state = ui_state.sm["driverStateV2"]
-    is_rhd = driver_state.wheelOnRightProb > 0.5
-    driver_data = driver_state.rightDriverData if is_rhd else driver_state.leftDriverData
-    face_detect = driver_data.faceProb > 0.7
-    if not face_detect:
+  def _draw_face_detection(self, rect: rl.Rectangle, driver_data) -> None:
+    if driver_data.faceProb <= self.dm_limits._FACE_THRESHOLD:
       return
 
     # Get face position and orientation

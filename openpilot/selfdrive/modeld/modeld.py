@@ -57,6 +57,40 @@ MIN_LAT_CONTROL_SPEED = 0.3
 BIG_MODEL_TIMEOUT = 60
 
 
+class TurnDesireGate:
+  """Filter turn pulses before stock inference. Never clear the model's recurrent state."""
+  def __init__(self):
+    self.consumed: set[int] = set()
+    self.previous_clear = False
+
+  def update(self, desire, car_state, turn_speed: float, fresh: bool):
+    # Only two distinct, consecutive clear samples rearm the same direction.
+    # A stop, an eligibility gap, or a periodic refresh is still one signal.
+    if fresh:
+      clear = not (car_state.leftBlinker or car_state.rightBlinker)
+      if clear and self.previous_clear:
+        self.consumed.clear()
+      self.previous_clear = clear
+
+    if desire not in (log.Desire.turnLeft, log.Desire.turnRight):
+      return desire
+    if desire in self.consumed:
+      return log.Desire.none
+
+    # DesireHelper ran on the previous frame. Reject a stale or cancelled turn
+    # immediately. Consume even a rejected pulse so it cannot be replayed later.
+    self.consumed.add(desire)
+    left = desire == log.Desire.turnLeft
+    if not fresh or car_state.leftBlinker == car_state.rightBlinker or car_state.leftBlinker != left:
+      return log.Desire.none
+    if not (0. <= car_state.vEgo < turn_speed) or (car_state.leftBlindspot if left else car_state.rightBlindspot):
+      return log.Desire.none
+
+    # Only an accepted opposite turn can rearm without a neutral interval.
+    self.consumed = {desire}
+    return desire
+
+
 def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.ModelDataV2.Action,
                           lat_action_t: float, long_action_t: float, v_ego: float) -> log.ModelDataV2.Action:
   if 'action' not in model_output:
@@ -355,6 +389,7 @@ def main(demo=False):
   prev_action = log.ModelDataV2.Action()
 
   DH = DesireHelper()
+  turn_gate = TurnDesireGate()
   RELC = RoadEdgeLaneChangeController()
 
   while True:
@@ -391,7 +426,9 @@ def main(demo=False):
       meta_extra = meta_main
 
     sm.update(0)
-    desire = DH.desire
+    desire = (turn_gate.update(DH.desire, sm['carState'], DH.lane_turn_controller.lane_turn_value,
+                               sm.updated['carState'] and sm.valid['carState'])
+              if CP.carFingerprint == "HYUNDAI_ELANTRA_HEV_2024" else DH.desire)
     is_rhd = sm["driverMonitoringState"].isRHD
     frame_id = sm["narrowRoadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)

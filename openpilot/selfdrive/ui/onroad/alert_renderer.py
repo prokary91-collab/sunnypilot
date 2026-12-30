@@ -4,9 +4,10 @@ from dataclasses import dataclass
 from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.onroad.pose_hint import pose_hint
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import multilang, tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import Label
@@ -102,7 +103,13 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
     return None
 
   # Return current alert
-  return Alert(text1=ss.alertText1, text2=ss.alertText2, size=ss.alertSize.raw, status=ss.alertStatus.raw,
+  text1, text2 = pose_hint(sm, ss, time.monotonic(), multilang.language)
+  if multilang.language == "ko":
+    if ss.alertType == "assistedLaneProximity/permanent":
+      text1, text2 = "수동으로 조향하세요", "차선에 가까움"
+    elif ss.alertType == "weakLanesAfterTurn/permanent":
+      text1, text2 = "수동으로 조향하세요", "차선 확인 어려움"
+  return Alert(text1=text1, text2=text2, size=ss.alertSize.raw, status=ss.alertStatus.raw,
                visual_alert=ss.alertHudVisual, alert_type=ss.alertType)
 
 

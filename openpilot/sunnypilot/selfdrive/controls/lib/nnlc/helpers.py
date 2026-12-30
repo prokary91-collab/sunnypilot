@@ -42,6 +42,19 @@ def get_nn_model_path(CP: structs.CarParams) -> tuple[str, str, bool]:
   else:
     nn_candidate = car_fingerprint
 
+  # The CN7 HEV facelift has a separate platform ID. A filename for a
+  # different EPS or model year can exceed the similarity cutoff. Fall back
+  # to the existing non-NN torque controller unless the ID matches exactly.
+  if car_fingerprint == "HYUNDAI_ELANTRA_HEV_2024":
+    if CP.steerControlType == structs.CarParams.SteerControlType.torque:
+      for name in (nn_candidate, car_fingerprint):
+        if os.path.basename(name) != name or "\0" in name:
+          continue
+        path = os.path.join(TORQUE_NN_MODEL_PATH, name + ".json")
+        if os.path.isfile(path):
+          return path, name, True
+    return MOCK_MODEL_PATH, "MOCK", False
+
   model_path, max_similarity = check_nn_path(nn_candidate)
   exact_match = max_similarity >= 0.99
 
