@@ -509,6 +509,14 @@ def main(demo=False):
                      frame_drop_ratio, meta_main.timestamp_eof, model_execution_time, extrinsics_calibration_seen)
       modelv2_send.modelV2.big = model.chestnut
 
+      # Keep the two inner lanes' uncertainty vectors for parked replay. The
+      # existing model action, turn gate, scalar laneLineStds and UI stay intact.
+      if CP.carFingerprint == "HYUNDAI_ELANTRA_HEV_2024" and not model.chestnut:
+        cn7_stds = model_output["lane_lines_stds"]
+        if cn7_stds.shape == (1, 4, ModelConstants.IDX_N, ModelConstants.LANE_LINES_WIDTH):
+          for cn7_line in (1, 2):
+            modelv2_send.modelV2.laneLines[cn7_line].yStd = cn7_stds[0, cn7_line, :, 0].tolist()
+
       desire_state = modelv2_send.modelV2.meta.desireState
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]

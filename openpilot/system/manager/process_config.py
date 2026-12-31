@@ -155,6 +155,9 @@ procs = [
   PythonProcess("hardwared", "openpilot.system.hardware.hardwared", always_run),
   PythonProcess("tombstoned", "openpilot.system.tombstoned", always_run, enabled=not PC),
   PythonProcess("updated", "openpilot.system.updated.updated", only_offroad, enabled=not PC),
+  PythonProcess("cn7_lane_review", "openpilot.sunnypilot.modeld_v2.cn7_offroad",
+                lambda started, params, CP: not started and CP.carFingerprint == "HYUNDAI_ELANTRA_HEV_2024",
+                enabled=COMMA_HARDWARE),
   PythonProcess("uploader", "openpilot.system.loggerd.uploader", uploader_ready),
   PythonProcess("statsd", "openpilot.sunnypilot.system.statsd", always_run),
 

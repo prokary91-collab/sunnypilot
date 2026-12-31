@@ -5,6 +5,7 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import subprocess
+import time
 
 from openpilot.selfdrive.ui.layouts.settings.software import SoftwareLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -14,6 +15,8 @@ from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 
+from openpilot.sunnypilot.modeld_v2 import cn7_status
+from openpilot.system.ui.widgets.list_view import text_item
 from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp
 from openpilot.system.ui.sunnypilot.widgets.tree_dialog import TreeOptionDialog, TreeNode, TreeFolder
 
@@ -38,6 +41,11 @@ class SoftwareLayoutSP(SoftwareLayout):
       callback=self._on_disable_updates_toggled,
     )
     self._scroller.add_widget(self.disable_updates_toggle)
+    self.cn7_item = text_item(lambda: "Blendful 진단", "대기 중",
+                              description="주행 종료 후 보정량을 계산합니다. 실제 조향에는 반영하지 않습니다. 숫자는 계산한 프레임 수입니다.")
+    self.cn7_item.set_visible(False)
+    self.cn7_next_check = 0.0
+    self._scroller.add_widget(self.cn7_item)
 
   def _handle_reboot(self, result):
     if result == DialogResult.CONFIRM:
@@ -94,3 +102,9 @@ class SoftwareLayoutSP(SoftwareLayout):
 
     disable_updates_desc = tr(DESCRIPTIONS["disable_updates_offroad"] if ui_state.is_offroad() else DESCRIPTIONS["disable_updates_onroad"])
     self.disable_updates_toggle.set_description(disable_updates_desc)
+
+    parked = ui_state.is_offroad()
+    self.cn7_item.set_visible(parked)
+    if parked and time.monotonic() >= self.cn7_next_check:
+      self.cn7_next_check = time.monotonic() + 2.0
+      self.cn7_item.action_item.set_text(cn7_status.read_status(ui_state.params.get("CurrentRoute")))
