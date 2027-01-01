@@ -72,6 +72,7 @@ class CN7Preview:
     self.tracking = False
     self.delta = 0.
     self.stable = 0
+    self.pending = 0.
 
   def update(self, model, *, now_ns, speed, roll, active, manual, changing, valid):
     q = float(model.action.desiredCurvature)
@@ -107,8 +108,8 @@ class CN7Preview:
   def _correction(self, p, v, stamp, q):
     approach = p.right - p.gap
     if not self.tracking:
-      if not (p.strong and p.right < 1.95 and p.outer > 1.45 and
-              ((p.gap < 1.62 and approach > .21) or p.gap < .75)):
+      if not (p.strong and p.right < 2.10 and p.outer > 1.45 and
+              ((p.gap < 1.83 and approach > .16) or p.gap < .75)):
         self.samples = 0
         return 0.
       if not self.samples:
@@ -118,23 +119,34 @@ class CN7Preview:
         return 0.
       self.tracking = True
 
-    centered = p.gap >= 1.45 and min(p.right, p.left, p.outer) >= 1.42 and abs(approach) <= .08
-    self.stable = self.stable + 1 if centered else 0
-    if self.stable >= 8 or stamp - self.since > 10_000_000_000:
-      self.reset()
-      return 0.
-
     # Fit the right line y(x) = right + slope*x + k*x^2/2. The first
     # derivative measures closing speed. The second is independent of
     # translation and small yaw changes in the differential simulation.
     s1, s2 = (p.forward[0] - p.right) / 15., (p.forward[2] - p.right) / 25.
     k = (s2 - s1) / 5.
     rate = (s1 - 7.5 * k) * v
+    # A large gap to the path can coexist with a lateral drift. Keep
+    # damping until both clearances balance and the slope settles.
+    centered = (abs(p.left - p.right) < .40 and p.gap >= 1.45 and min(p.right, p.left, p.outer) >= 1.42
+                and abs(approach) <= .08 and abs(rate) < .10)
+    self.stable = self.stable + 1 if centered else 0
+    if self.stable >= 8 or stamp - self.since > 10_000_000_000:
+      self.reset()
+      return 0.
+
+    # Approximate pending lateral response at camera cadence. This is
+    # a filtered acceleration proxy, not measured actuator feedback.
+    # Ignore small offset errors but retain the signed rate term.
     target = min(1.50, .5 * (p.right + p.left), .5 * min(p.widths))
-    feedback = max(-.80, min(.80, .95 * (p.right - target) + 1.45 * rate))
+    opening = rate - .25 * self.pending
+    error = p.right - target
+    error = max(0., error - .18) + min(0., error + .18)
+    feedback = max(-.80, min(.80, error + 1.9 * opening))
     correction = (k - q) * v**2 + feedback
     if min(p.right, p.gap) < .90 or (approach > 0. and p.right < 1.10):
       correction = min(0., correction)
     if min(p.outer, p.left) < 1.10:
       correction = max(0., correction)
-    return 0. if centered else float(correction)
+    delta = 0. if centered else float(correction)
+    self.pending = self.pending * .75 + .25 * (min(.30, max(-.8, delta)) - (k - q) * v**2)
+    return delta

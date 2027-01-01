@@ -66,6 +66,34 @@ class TestCN7Preview(unittest.TestCase):
         self.assertLessEqual(target, q)
       self.assertLess(target, q)
 
+  def test_early_approach_requires_confirmation(self):
+    ctrl = CN7Preview()
+    targets = [apply(ctrl, frame(i, right=1.85, closing=.23, width=3.60)) for i in range(4)]
+    self.assertEqual(targets[:2], [Q, Q])
+    self.assertLess(targets[-1], Q)
+
+  def test_unequal_clearances_do_not_imply_centering(self):
+    ctrl = self.tracking()
+    for i in range(5, 23):
+      apply(ctrl, frame(i, right=1.55, closing=0., width=3.90))
+    self.assertTrue(ctrl.tracking)
+    for i in range(23, 35):
+      apply(ctrl, frame(i, right=1.70, closing=0.))
+    self.assertFalse(ctrl.tracking)
+    self.assertEqual(ctrl.pending, 0.)
+
+  def test_heading_drift_is_not_steady_centering(self):
+    ctrl = self.tracking()
+    for i in range(5, 20):
+      m = frame(i, right=1.70, closing=0.)
+      for line in (m.laneLines[1], m.laneLines[2], m.position):
+        line.y = [y + .012 * x for x, y in zip(line.x, line.y)]
+      apply(ctrl, m)
+    self.assertTrue(ctrl.tracking)
+    self.assertNotEqual(ctrl.pending, 0.)
+    self.assertEqual(apply(ctrl, frame(20), manual=True), Q)
+    self.assertEqual(ctrl.pending, 0.)
+
   def test_higher_acceleration_bounds(self):
     for speed in (18., 25., 32.):
       ctrl = CN7Preview()
