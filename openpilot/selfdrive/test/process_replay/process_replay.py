@@ -428,6 +428,15 @@ class MessageBasedRcvCallback:
     return ((frame - 1) == 0 and self.first_frame) or msg.which() == self.trigger_msg_type
 
 
+def cn7_controlsd_config_callback(params, cfg, lr):
+  # Preserve the inputs used by this fork, particularly the logged MADS
+  # state. ProcessContainer works with a deep copy of each process config.
+  if any(m.which() == "carParams" and m.carParams.carFingerprint == "HYUNDAI_ELANTRA_HEV_2024" for m in lr):
+    for topic in ("selfdriveStateSP", "modelDataV2SP", "lateralDelay", "lateralManeuverPlan", "radarState"):
+      if topic not in cfg.pubs:
+        cfg.pubs.append(topic)
+
+
 def selfdrived_config_callback(params, cfg, lr):
   ublox = params.get_bool("UbloxAvailable")
   sub_keys = ({"gpsLocation", } if ublox else {"gpsLocationExternal", })
@@ -455,6 +464,7 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="controlsd",
+    config_callback=cn7_controlsd_config_callback,
     pubs=["vehicleParameters", "lateralTorqueParameters", "modelV2", "selfdriveState",
           "extrinsicsCalibration", "deviceMotion", "longitudinalPlan", "carState", "carOutput",
           "driverMonitoringState", "onroadEvents", "driverAssistance"],

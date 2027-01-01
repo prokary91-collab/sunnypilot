@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 import math
+import os
 from numbers import Number
 
 from openpilot.cereal import log
 from opendbc.car.structs import car
 import openpilot.cereal.messaging as messaging
 from openpilot.common.constants import CV
+from openpilot.common.hardware import PC
 from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process, DT_CTRL, Priority, Ratekeeper
 from openpilot.common.swaglog import cloudlog
@@ -43,6 +45,15 @@ class Controls(ControlsExt):
     ControlsExt.__init__(self, self.CP, self.params)
 
     self.CI = interfaces[self.CP.carFingerprint](self.CP, self.CP_SP)
+
+    # This candidate is confined to a namespaced PC process replay.
+    self.cn7_preview = None
+    if (PC and os.environ.get("REPLAY") == "1" and os.environ.get("SIMULATION") == "1"
+        and os.environ.get("PROC_NAME") == "controlsd" and os.environ.get("OPENPILOT_PREFIX")
+        and self.CP.carFingerprint == "HYUNDAI_ELANTRA_HEV_2024"):
+      from openpilot.selfdrive.controls.lib.cn7_preview import CN7Preview
+      self.cn7_preview = CN7Preview()
+      self.sm_services_ext.append('modelDataV2SP')
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
@@ -141,9 +152,21 @@ class Controls(ControlsExt):
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
     if self.sm.valid['lateralManeuverPlan']:
+      if self.cn7_preview is not None:
+        self.cn7_preview.reset()
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+      if self.cn7_preview is not None and CC.latActive:
+        new_desired_curvature = self.cn7_preview.update(
+          model_v2, now_ns=self.sm.logMonoTime['carState'], speed=CS.vEgo, roll=lp.roll,
+          active=CC.latActive, manual=CS.steeringPressed,
+          changing=(CS.leftBlinker or CS.rightBlinker or model_v2.meta.laneChangeState != LaneChangeState.off
+                    or str(self.sm['modelDataV2SP'].laneTurnDirection) != 'none'),
+          valid=(CS.canValid and self.sm.all_checks(['carState', 'modelV2', 'vehicleParameters', 'modelDataV2SP', 'selfdriveStateSP'])
+                 and abs(self.sm.logMonoTime['modelV2'] - self.sm.logMonoTime['modelDataV2SP']) <= 10_000_000))
+      elif self.cn7_preview is not None:
+        self.cn7_preview.reset()
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 
