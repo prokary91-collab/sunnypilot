@@ -3,12 +3,16 @@ import math
 import os
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from bisect import bisect_right
 from collections import Counter
+from copy import deepcopy
 from pathlib import Path
 
 from openpilot.sunnypilot.modeld_v2.cn7_status import write_status
+from openpilot.sunnypilot.modeld_v2.cn7_history import save_history
+from openpilot.sunnypilot.modeld_v2.cn7_logtime import SegmentInfo
+from openpilot.sunnypilot.modeld_v2.cn7_scenes import SceneReview
 from openpilot.sunnypilot.modeld_v2.cn7_conflicts import ConflictReview
 from openpilot.sunnypilot.modeld_v2.cn7_parked06 import ParkedComparison
 
@@ -56,6 +60,7 @@ def _events(path, active):
     raise ValueError("segment size")
   samples = {k: [] for k in ("modelV2", "modelDataV2SP", "carState", "carControl", "controlsState")}
   end = ""
+  info = SegmentInfo()
   for i, event in enumerate(log.Event.read_multiple_bytes(data)):
     if i % 1024 == 0 and not active():
       return None
@@ -64,13 +69,15 @@ def _events(path, active):
       samples[kind].append((event.logMonoTime, event))
     elif kind == "carParams" and event.carParams.carFingerprint != PLATFORM:
       raise ValueError("unexpected platform")
-    elif kind == "sentinel":
-      end = str(event.sentinel.type)
+    elif kind in ("sentinel", "initData", "clocks"):
+      info.observe(kind, event)
+      if kind == "sentinel":
+        end = str(event.sentinel.type)
   if end not in ("endOfSegment", "endOfRoute"):
     raise ValueError("incomplete segment")
   for entries in samples.values():
     entries.sort(key=lambda x: x[0])
-  return samples, end
+  return samples, end, info
 
 
 @dataclass
@@ -80,14 +87,31 @@ class Previous:
   lane_change: bool = False
   conflicts: ConflictReview = field(default_factory=ConflictReview)
   comparison: ParkedComparison = field(default_factory=ParkedComparison)
+  scenes: SceneReview = field(default_factory=lambda: SceneReview([]))
+  distance_sample: tuple[int, float] | None = None
+
+  def distance(self, frame, counts):
+    if not frame.valid or not 0 <= frame.speed <= 70 or frame.timestamp_ns <= 0:
+      self.distance_sample = None
+      return
+    if self.distance_sample is not None:
+      last, speed = self.distance_sample
+      elapsed = (frame.timestamp_ns - last) * 1e-9
+      if 0. < elapsed <= .1:
+        counts["review_km"] += (speed + frame.speed) * .5 * elapsed / 1000.
+    self.distance_sample = frame.timestamp_ns, frame.speed
 
 
-def _review(samples, trial, active, previous=None):
+def _review(samples, trial, active, previous=None, *, segment=0, info=None):
   from openpilot.sunnypilot.modeld_v2.cn7_diagnostic import Frame
 
   counts = Counter()
   if previous is None:
     previous = Previous()
+  if info is None:
+    info = SegmentInfo()
+  if not info.origin and samples["modelV2"]:
+    info.origin = samples["modelV2"][0][0]
   for i, (ts, event) in enumerate(samples["modelV2"]):
     if i % 16 == 0 and not active():
       return None
@@ -107,10 +131,12 @@ def _review(samples, trial, active, previous=None):
     # be computed even with lateral control disengaged.
     delta_recorded = getattr(sp.modelDataV2SP, "blendfulCurvature", 0.) if sp else 0.
     trust_recorded = getattr(sp.modelDataV2SP, "blendfulTrust", 0.) if sp else 0.
-    valid = (out is not None and event.valid and 0 < ts - t <= 200_000_000 and state is not None and state.valid
-             and state.carState.canValid and control is not None and control.valid and sp is not None and sp.valid
+    signals = (event.valid and 0 < ts - t <= 200_000_000 and state is not None and state.valid
+               and state.carState.canValid and control is not None and control.valid)
+    valid = (out is not None and signals and sp is not None and sp.valid
              and math.isfinite(delta_recorded) and 0. <= trust_recorded <= 1. and math.isfinite(model.action.desiredCurvature))
     state_ts = state.logMonoTime if state is not None else -1
+    scene_valid = signals and not model.big and state_ts > previous.state_ts
     valid = valid and state_ts > previous.state_ts
     turn = sp is not None and str(sp.modelDataV2SP.laneTurnDirection) != "none"
     lane_change = str(model.meta.laneChangeState) != "off"
@@ -127,6 +153,16 @@ def _review(samples, trial, active, previous=None):
     measured = _latest(samples.get("controlsState", ()), t, 100_000_000)
     curvature = measured.controlsState.curvature if measured is not None and measured.valid else None
     previous.comparison.observe(frame, model, curvature, counts)
+    # The separate scene scan does not need the lane uncertainty arrays used
+    # by Blendful. Never relax the input checks of the original comparisons.
+    scene = frame
+    if scene_valid and not valid:
+      cs = state.carState
+      scene = replace(frame, valid=True, speed=cs.vEgo, lat=control.carControl.latActive,
+                      manual=cs.steeringPressed, blinker=cs.leftBlinker or cs.rightBlinker)
+    previous.distance(scene, counts)
+    previous.scenes.observe(scene, model, curvature, counts, segment=segment,
+                            offset_s=(ts - info.origin) * 1e-9, time_utc=info.utc(ts))
     # A logged correction is already reflected in the path that was driven.
     # Don't run a second Blendful on that frame or carry simulated history across it.
     recorded = valid and (delta_recorded != 0. or trust_recorded > 0.)
@@ -167,7 +203,9 @@ def review(route, roots, active):
         paths.setdefault(int(suffix), folder)
   counts = Counter(segments=0, computed=0, frames=0, errors=0, conflict_screened=0, b06_manual=0, b06_assist=0,
                    c07_left=0, c07_right=0, c07_exit=0, blendful_detected=0)
-  trial, previous = Trial(), Previous()
+  events = []
+  started_at = None
+  trial, previous = Trial(), Previous(scenes=SceneReview(events))
   expected = 0
   end = ""
   for index, folder in sorted(paths.items()):
@@ -175,9 +213,11 @@ def review(route, roots, active):
       return
     if index != expected:
       counts["missing_segments"] += index - expected
-      trial, previous = Trial(), Previous()
+      previous.scenes.finish(counts)
+      trial, previous = Trial(), Previous(scenes=SceneReview(events))
     expected = index + 1
     path = folder / "rlog.zst"
+    saved_scenes = deepcopy(previous.scenes)
     try:
       lock = folder / "rlog.lock"
       if index == max(paths):
@@ -203,31 +243,47 @@ def review(route, roots, active):
         block = _events(path, active)
       if block is None:
         return
-      samples, end = block
+      samples, end, info = block
       del block
-      part = _review(samples, trial, active, previous)
+      part = _review(samples, trial, active, previous, segment=index, info=info)
       del samples
       if part is None:
         return
+      if index == 0:
+        started_at = info.utc(info.origin)
+      if not counts["segments"]:
+        counts["review_model"] = info.model
+        counts["review_blend"] = info.blend
       counts.update(part)
       counts["segments"] += 1
     except Exception:
       # Do not expose raw messages, paths or route identifiers in system logs.
       counts["errors"] += 1
-      trial, previous = Trial(), Previous()
+      # Retain qualifying episodes from the last good segment, never the failed block.
+      saved_scenes.finish(counts)
+      events = saved_scenes.events
+      trial, previous = Trial(), Previous(scenes=SceneReview(events))
+  previous.scenes.finish(counts)
   if not active():
     return
   if not counts["segments"] and counts["errors"]:
     state = "error"
   elif not counts["frames"] or counts["skip_invalid"] == counts["frames"]:
-    state = "missing"
+    state = "partial" if counts["scene_frames"] else "missing"
   elif counts["missing_segments"] or counts["errors"] or counts["missing_inputs"] or counts["skip_numeric"] or end != "endOfRoute":
     state = "partial"
   elif counts["b06_skipped"]:
     state = "partial"
   else:
     state = "complete"
-  write_status(route, state, counts)
+  if state in ("complete", "partial"):
+    counts["review_km"] = round(float(counts["review_km"]), 3)
+    try:
+      counts["review_saved"] = save_history(route, state, counts, events, started_at=started_at)
+    except (OSError, ValueError, TypeError, OverflowError):
+      counts["review_failed"] = 1
+  if active():
+    write_status(route, state, counts)
 
 
 def main():

@@ -17,7 +17,10 @@ from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 
 from openpilot.sunnypilot.modeld_v2 import cn7_chronos, cn7_status
 from openpilot.sunnypilot.models.helpers import get_selected_bundle
-from openpilot.system.ui.widgets.list_view import text_item
+from openpilot.selfdrive.ui.sunnypilot.layouts.settings import cn7_history_view
+from openpilot.sunnypilot.modeld_v2.cn7_history import read_history
+from openpilot.system.ui.widgets.list_view import button_item, text_item
+from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp
 from openpilot.system.ui.sunnypilot.widgets.tree_dialog import TreeOptionDialog, TreeNode, TreeFolder
 
@@ -61,6 +64,12 @@ class SoftwareLayoutSP(SoftwareLayout):
                                    description="현재 선택한 모델과 저장된 설정입니다. C1.1은 지정된 Chronos 1.1 소형 모델입니다. 실제 실행과 조향 작동 여부는 별도 확인이 필요합니다.")
     self.cn7_selection.set_visible(False)
     self._scroller.add_widget(self.cn7_selection)
+    self.cn7_history = button_item("누적 진단", "기록 보기",
+                                   description="주행 종료 후 최근 100회까지 이 기기에 저장합니다. 경계 접근과 도로 폭 감소는 지하차도 진입부를 다시 찾기 위한 후보입니다. "
+                                               "저속 회전은 교차로 밖에서도 잡힙니다. 실제 분리봉 간격과 조향 부족 여부는 영상과 대조해야 합니다.",
+                                   callback=self._show_cn7_history)
+    self.cn7_history.set_visible(False)
+    self._scroller.add_widget(self.cn7_history)
     self.cn7_item = text_item(lambda: "Blendful 진단", "대기 중",
                               description="숫자는 주차 후 모의 계산한 프레임 수입니다. 보정량이나 신뢰도가 이미 기록된 프레임은 제외합니다. 실제 조향 횟수와 다릅니다.")
     self.cn7_item.set_visible(False)
@@ -87,6 +96,26 @@ class SoftwareLayoutSP(SoftwareLayout):
       item.set_visible(False)
       self._scroller.add_widget(item)
       self.cn7_comparisons[mode] = item
+
+  def _show_cn7_history(self):
+    if not ui_state.is_offroad():
+      return
+    rows = read_history()
+    if not rows:
+      gui_app.push_widget(ConfirmDialog("표시할 누적 기록이 없습니다. 주행 종료 후 분석과 저장 상태를 확인하세요.", "닫기", ""))
+      return
+    items = cn7_history_view.options(rows)
+
+    def selected(result):
+      if not ui_state.is_offroad() or result != DialogResult.CONFIRM or dialog.selection not in items:
+        return
+      group, single = items[dialog.selection]
+      body = cn7_history_view.details(group, single=single)
+      gui_app.push_widget(ConfirmDialog(body, "목록", "닫기", rich=True,
+                                        callback=lambda res: self._show_cn7_history() if res == DialogResult.CONFIRM else None))
+
+    dialog = MultiOptionDialog("누적 진단 · 최신순", list(items), callback=selected)
+    gui_app.push_widget(dialog)
 
   def _handle_reboot(self, result):
     if result == DialogResult.CONFIRM:
@@ -146,6 +175,7 @@ class SoftwareLayoutSP(SoftwareLayout):
 
     parked = ui_state.is_offroad()
     self.cn7_selection.set_visible(parked)
+    self.cn7_history.set_visible(parked)
     self.cn7_item.set_visible(parked)
     self.cn7_curve_item.set_visible(parked)
     for item in self.cn7_comparisons.values():
@@ -155,6 +185,15 @@ class SoftwareLayoutSP(SoftwareLayout):
       route = ui_state.params.get("CurrentRoute")
       self.cn7_selection.action_item.set_text(_cn7_selection())
       snapshot = cn7_status.read_snapshot()
+      counts = snapshot.get("counts")
+      message = ""
+      if isinstance(counts, dict):
+        saved = counts.get("review_saved")
+        if counts.get("review_failed"):
+          message = "저장 오류"
+        elif type(saved) is int and 0 < saved <= 100:
+          message = f"{saved}회 저장"
+      self.cn7_history.action_item.set_value(message)
       self.cn7_item.action_item.set_text(cn7_status.read_status(route, snapshot=snapshot))
       self.cn7_curve_item.action_item.set_text(cn7_status.read_status(route, conflicts=True, snapshot=snapshot))
       for mode, item in self.cn7_comparisons.items():

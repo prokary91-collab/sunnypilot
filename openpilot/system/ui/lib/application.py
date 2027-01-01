@@ -699,7 +699,7 @@ class GuiApplication(GuiApplicationExt):
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
       if self.korean_ui:
         # The parked CN7 labels and summaries contain literals outside app_ko.po.
-        chars.update("※균던뢰릅석숫악쳐친혼")
+        chars.update("※균던뢰릅밖봉석숫악쳐친폭혼")
       codepoints = sorted(map(ord, chars))
       with as_file(FONT_DIR) as fspath:
         font = rl.load_font_ex((fspath / face).as_posix(), 48,

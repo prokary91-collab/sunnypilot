@@ -23,7 +23,8 @@ class TestKoreanFont(unittest.TestCase):
   def test_cn7_parked_glyphs(self):
     # Settings labels and formatted results also include text outside the translation catalog.
     required = set()
-    for source in ("selfdrive/ui/sunnypilot/layouts/settings/software.py", "sunnypilot/modeld_v2/cn7_status.py"):
+    for source in ("selfdrive/ui/sunnypilot/layouts/settings/software.py", "selfdrive/ui/sunnypilot/layouts/settings/cn7_history_view.py",
+                   "sunnypilot/modeld_v2/cn7_status.py"):
       tree = ast.parse(files("openpilot").joinpath(source).read_text(encoding="utf-8"))
       for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
