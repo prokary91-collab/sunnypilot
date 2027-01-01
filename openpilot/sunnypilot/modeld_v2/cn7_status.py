@@ -24,7 +24,35 @@ def write_status(route: str, state: str, counts: dict) -> None:
       Path(f.name).unlink(missing_ok=True)
 
 
-def read_status(route: str | None, *, conflicts: bool = False) -> str:
+def _comparison(data: dict, mode: str) -> str:
+  def number(key):
+    value = data.get("b06_" + key, 0)
+    if type(value) is not int or not 0 <= value < 100_000_000:
+      raise ValueError("invalid summary")
+    return value
+
+  if "b06_manual" not in data or "b06_assist" not in data:
+    return "0.6 자료 없음"
+  if mode not in ("manual", "assist", "roads"):
+    raise ValueError("unknown summary")
+  total = number("manual") + number("assist")
+  if not total or (mode != "roads" and not number(mode)):
+    return "대상 구간 없음"
+  flagged = 0
+  for group in ("manual", "assist"):
+    if number(group + "_better") + number(group + "_worse") > number(group):
+      raise ValueError("invalid counts")
+    flagged += number(group + "_worse")
+  straight, left, right, mixed = (number("worse_" + k) for k in ("straight", "left", "right", "mixed"))
+  if straight + left + right + mixed != flagged or number("far") > total:
+    raise ValueError("invalid breakdown")
+  if mode == "roads":
+    return f"직 {straight}  좌 {left}  우 {right}  혼 {mixed}"
+  n, better, worse = number(mode), number(mode + "_better"), number(mode + "_worse")
+  return f"총 {n}  개선 {better}  악화 {worse}"
+
+
+def read_status(route: str | None, *, conflicts: bool = False, comparison: str = "") -> str:
   try:
     with STATUS.open("rb") as f:
       obj = json.loads(f.read(8192))
@@ -38,7 +66,13 @@ def read_status(route: str | None, *, conflicts: bool = False) -> str:
       count = obj["counts"]["computed"]
       if type(count) is not int or not 0 <= count < 100_000_000:
         return "결과 확인 불가"
-      if conflicts:
+      if comparison:
+        data = obj["counts"]
+        prefix = "일부 " if state == "partial" else ""
+        if data.get("b06_far", 0):
+          prefix += "※ "
+        label = prefix + _comparison(data, comparison)
+      elif conflicts:
         fields = ("conflict_screened", "conflict_left", "conflict_right", "conflict_assisted")
         data = obj["counts"]
         seen, left, right, assisted = (data.get(key, 0) for key in fields)

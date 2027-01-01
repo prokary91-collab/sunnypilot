@@ -9,6 +9,7 @@ from pathlib import Path
 
 from openpilot.sunnypilot.modeld_v2.cn7_status import write_status
 from openpilot.sunnypilot.modeld_v2.cn7_conflicts import ConflictReview
+from openpilot.sunnypilot.modeld_v2.cn7_parked06 import ParkedComparison
 
 MAX_BYTES = 96 * 1024 * 1024
 ROUTE = re.compile(r"[a-f0-9]{8}--[a-f0-9]{10}")
@@ -52,7 +53,7 @@ def _events(path, active):
     data = stream.read(MAX_BYTES + 1)
   if not data or len(data) > MAX_BYTES:
     raise ValueError("segment size")
-  samples = {k: [] for k in ("modelV2", "modelDataV2SP", "carState", "carControl")}
+  samples = {k: [] for k in ("modelV2", "modelDataV2SP", "carState", "carControl", "controlsState")}
   end = ""
   for i, event in enumerate(log.Event.read_multiple_bytes(data)):
     if i % 1024 == 0 and not active():
@@ -77,6 +78,7 @@ class Previous:
   turn: bool = False
   lane_change: bool = False
   conflicts: ConflictReview = field(default_factory=ConflictReview)
+  comparison: ParkedComparison = field(default_factory=ParkedComparison)
 
 
 def _review(samples, trial, active, previous=None):
@@ -114,6 +116,10 @@ def _review(samples, trial, active, previous=None):
     # Evaluate the recorded prediction even in passive mode. Blendful's
     # counterfactual remains restricted to its original eligibility checks.
     previous.conflicts.observe(frame, model, counts)
+    # Recorded curvature labels only. Discard missing samples and separate manual driving.
+    measured = _latest(samples.get("controlsState", ()), t, 100_000_000)
+    curvature = measured.controlsState.curvature if measured is not None and measured.valid else None
+    previous.comparison.observe(frame, model, curvature, counts)
     result = trial.observe(frame, out or {})
     if result.reason != "observed":
       counts["skip_" + result.reason] += 1
@@ -147,7 +153,7 @@ def review(route, roots, active):
       suffix = folder.name.split("--")[-1]
       if folder.name == route + "--" + suffix and suffix.isdecimal() and len(suffix) <= 6 and not folder.is_symlink():
         paths.setdefault(int(suffix), folder)
-  counts = Counter(segments=0, computed=0, frames=0, errors=0, conflict_screened=0)
+  counts = Counter(segments=0, computed=0, frames=0, errors=0, conflict_screened=0, b06_manual=0, b06_assist=0)
   trial, previous = Trial(), Previous()
   expected = 0
   end = ""
@@ -170,7 +176,18 @@ def review(route, roots, active):
           time.sleep(0.5)
       if lock.exists() or path.is_symlink():
         raise ValueError("unavailable segment")
-      block = _events(path, active)
+      try:
+        block = _events(path, active)
+      except (OSError, ValueError):
+        # The last lock may disappear just before the final sentinel is readable.
+        if index != max(paths) or not active():
+          raise
+        time.sleep(.5)
+        if not active():
+          return
+        if lock.exists() or path.is_symlink():
+          raise ValueError("unavailable segment") from None
+        block = _events(path, active)
       if block is None:
         return
       samples, end = block
@@ -192,6 +209,8 @@ def review(route, roots, active):
   elif not counts["frames"] or counts["skip_invalid"] == counts["frames"]:
     state = "missing"
   elif counts["missing_segments"] or counts["errors"] or counts["missing_inputs"] or counts["skip_numeric"] or end != "endOfRoute":
+    state = "partial"
+  elif counts["b06_skipped"]:
     state = "partial"
   else:
     state = "complete"

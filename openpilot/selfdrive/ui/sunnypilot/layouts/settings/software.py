@@ -51,6 +51,18 @@ class SoftwareLayoutSP(SoftwareLayout):
     self.cn7_curve_item.set_visible(False)
     self._scroller.add_widget(self.cn7_curve_item)
 
+    self.cn7_comparisons = {}
+    for mode, title, desc in (
+      ("manual", "0.6 모의 · 수동", "조향 보조가 꺼진 기록으로 계산합니다. 운전자의 실제 움직임에 가상 보정을 더한 추정치입니다."),
+      ("assist", "0.6 모의 · 보조", "조향 보조가 켜진 기록으로 계산합니다. 운전자가 핸들을 조작한 부분은 제외합니다."),
+      ("roads", "0.6 악화 구간", "수동과 보조 기록을 합쳐 직선, 좌커브, 우커브, 혼합 순으로 악화 구간을 표시합니다."),
+    ):
+      item = text_item(lambda name=title: name, "대기 중",
+                       description=desc + " 주행 후에만 계산하며 실제 조향은 바뀌지 않습니다. 약 3초간 평균 편차가 5cm 이상 줄면 개선, 늘면 악화입니다. ※는 모의 경로 차이가 1m를 넘은 구간이 있다는 뜻입니다.")
+      item.set_visible(False)
+      self._scroller.add_widget(item)
+      self.cn7_comparisons[mode] = item
+
   def _handle_reboot(self, result):
     if result == DialogResult.CONFIRM:
       ui_state.params.put_bool("DisableUpdates", self.disable_updates_toggle.action_item.get_state())
@@ -110,8 +122,12 @@ class SoftwareLayoutSP(SoftwareLayout):
     parked = ui_state.is_offroad()
     self.cn7_item.set_visible(parked)
     self.cn7_curve_item.set_visible(parked)
+    for item in self.cn7_comparisons.values():
+      item.set_visible(parked)
     if parked and time.monotonic() >= self.cn7_next_check:
       self.cn7_next_check = time.monotonic() + 2.0
       route = ui_state.params.get("CurrentRoute")
       self.cn7_item.action_item.set_text(cn7_status.read_status(route))
       self.cn7_curve_item.action_item.set_text(cn7_status.read_status(route, conflicts=True))
+      for mode, item in self.cn7_comparisons.items():
+        item.action_item.set_text(cn7_status.read_status(route, comparison=mode))
