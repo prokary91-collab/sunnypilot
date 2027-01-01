@@ -1,4 +1,5 @@
-"""Parked-only replay of the most recent stock CN7 route. No messaging or control output."""
+"""Parked-only replay of the latest compatible CN7 route. No messaging or control output."""
+import math
 import os
 import re
 import time
@@ -96,13 +97,19 @@ def _review(samples, trial, active, previous=None):
     if out is None:
       counts["missing_inputs"] += 1
     # Estimate the input snapshot at inference start. Do not pair by list index.
-    t = ts - round(model.modelExecutionTime * 1e9)
+    runtime = model.modelExecutionTime
+    t = ts - round(runtime * 1e9) if 0 < runtime <= .2 else ts
     state = _latest(samples["carState"], t, 100_000_000)
     control = _latest(samples["carControl"], t, 100_000_000)
     # modelDataV2SP is created immediately after modelV2, before either send.
     sp = _latest(samples["modelDataV2SP"], ts + 10_000_000, 10_000_000)
+    # Use the recorded model signal, never the current parked toggle. It can
+    # be computed even with lateral control disengaged.
+    delta_recorded = getattr(sp.modelDataV2SP, "blendfulCurvature", 0.) if sp else 0.
+    trust_recorded = getattr(sp.modelDataV2SP, "blendfulTrust", 0.) if sp else 0.
     valid = (out is not None and event.valid and 0 < ts - t <= 200_000_000 and state is not None and state.valid
-             and state.carState.canValid and control is not None and control.valid and sp is not None and sp.valid)
+             and state.carState.canValid and control is not None and control.valid and sp is not None and sp.valid
+             and math.isfinite(delta_recorded) and 0. <= trust_recorded <= 1. and math.isfinite(model.action.desiredCurvature))
     state_ts = state.logMonoTime if state is not None else -1
     valid = valid and state_ts > previous.state_ts
     turn = sp is not None and str(sp.modelDataV2SP.laneTurnDirection) != "none"
@@ -120,7 +127,12 @@ def _review(samples, trial, active, previous=None):
     measured = _latest(samples.get("controlsState", ()), t, 100_000_000)
     curvature = measured.controlsState.curvature if measured is not None and measured.valid else None
     previous.comparison.observe(frame, model, curvature, counts)
-    result = trial.observe(frame, out or {})
+    # A logged correction is already reflected in the path that was driven.
+    # Don't run a second Blendful on that frame or carry simulated history across it.
+    recorded = valid and (delta_recorded != 0. or trust_recorded > 0.)
+    if recorded:
+      counts["blendful_detected"] += 1
+    result = trial.observe(frame, out or {}, enabled=not recorded)
     if result.reason != "observed":
       counts["skip_" + result.reason] += 1
       continue
@@ -153,7 +165,8 @@ def review(route, roots, active):
       suffix = folder.name.split("--")[-1]
       if folder.name == route + "--" + suffix and suffix.isdecimal() and len(suffix) <= 6 and not folder.is_symlink():
         paths.setdefault(int(suffix), folder)
-  counts = Counter(segments=0, computed=0, frames=0, errors=0, conflict_screened=0, b06_manual=0, b06_assist=0)
+  counts = Counter(segments=0, computed=0, frames=0, errors=0, conflict_screened=0, b06_manual=0, b06_assist=0,
+                   c07_left=0, c07_right=0, c07_exit=0, blendful_detected=0)
   trial, previous = Trial(), Previous()
   expected = 0
   end = ""

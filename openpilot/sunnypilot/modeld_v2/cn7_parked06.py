@@ -8,6 +8,8 @@ from collections import Counter, deque
 
 import numpy as np
 
+from openpilot.sunnypilot.modeld_v2.cn7_parked07 import CurveReview
+
 WINDOW = 61  # non-overlapping groups of approximately 3 s at 20 Hz
 MIN_SPEED = 40 / 3.6
 MAX_SPEED = 130 / 3.6
@@ -45,7 +47,7 @@ def _geometry(model):
   right, far_right = boundary(model.laneLines[2])
   if not left < 0. < right or not 2.7 <= right - left <= 4.2:
     return None
-  return .5 * (left + right), x, .5 * (far_left + far_right) - y, far_right - far_left
+  return .5 * (left + right), x, .5 * (far_left + far_right) - y, far_right - far_left, right - left
 
 
 class ParkedComparison:
@@ -61,6 +63,7 @@ class ParkedComparison:
     self.tracking = False
     self.window = []
     self.origin = 0
+    self.curves = CurveReview()
 
   def observe(self, frame, model, curvature, counts):
     if (not frame.valid or frame.blinker or frame.turn or frame.lane_change or (frame.lat and frame.manual)
@@ -87,7 +90,7 @@ class ParkedComparison:
           or last_mode != frame.lat):
         self.__init__()
 
-    offset, x, forecast, width = geometry
+    offset, x, forecast, width, near_width = geometry
     if self.previous is None:
       self.origin = frame.timestamp_ns
     else:
@@ -131,6 +134,8 @@ class ParkedComparison:
     self.previous = (frame.number, frame.timestamp_ns, frame.lat, simulated,
                      forecast - self.shift - x * self.heading, 2.7 <= width <= 4.2)
     shape = "straight" if abs(curvature) <= .0015 else ("left" if curvature < 0. else "right")
+    self.curves.record((frame.timestamp_ns - self.origin) * 1e-9, frame.speed, offset, near_width,
+                       shape, forecast, width, counts)
     self.window.append((shape, abs(simulated) - abs(offset), abs(self.shift)))
     if len(self.window) == WINDOW:
       shape, freq = Counter(row[0] for row in self.window).most_common(1)[0]

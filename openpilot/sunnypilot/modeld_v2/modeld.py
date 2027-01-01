@@ -38,11 +38,12 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value
-from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
+from openpilot.selfdrive.modeld.modeld import ChestnutGpuState, TurnDesireGate
 
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
 from openpilot.sunnypilot.modeld_v2.blendful import Blendful
+from openpilot.sunnypilot.modeld_v2 import cn7_chronos
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
@@ -118,6 +119,7 @@ class ModelState(ModelStateBase):
     pkl_path = _find_driving_pkl(model_bundle)
     assert pkl_path is not None, f"No driving pkl found for {'chestnut' if chestnut else 'small model'} — all models must be compiled with compile_modeld.py"
     self._init_combined(pkl_path, cam_w, cam_h, model_bundle)
+    self.chronos_11 = cn7_chronos.is_small_model(model_bundle, chestnut, pkl_path)
 
   def _init_combined(self, pkl_path, cam_w, cam_h, bundle):
     cloudlog.warning(f"loading combined pkl: {pkl_path}")
@@ -397,6 +399,11 @@ def main(demo=False):
   prev_action = log.ModelDataV2.Action()
 
   DH = DesireHelper()
+  # Only the standalone small-model path. Never switch filtering midway
+  # through a turn if a different accelerator falls back to a small model.
+  cn7_gate = (TurnDesireGate() if not demo and not CHESTNUT and CP.carFingerprint == cn7_chronos.PLATFORM
+              and model.chronos_11 else None)
+  cn7_recording = cn7_gate is not None
   desire_frames = [q.shape[0] for m in (model, small_model) if m is not None for name, q in m.adapter.input_queues.items() if 'desire' in name]
   if desire_frames:
     DH.turn_repulse = min(desire_frames) - 2
@@ -442,6 +449,12 @@ def main(demo=False):
 
     sm.update(0)
     desire = DH.desire
+    # Filter the network input only. Blendful and the turn-history cleanup
+    # must still see the original manoeuvre, including suppressed pulses.
+    input_desire = desire
+    if cn7_gate is not None:
+      input_desire = cn7_gate.update(desire, sm["carState"], DH.lane_turn_controller.lane_turn_value,
+                                    sm.updated["carState"] and sm.valid["carState"] and sm["carState"].canValid)
     is_rhd = sm["driverMonitoringState"].isRHD
     frame_id = sm["narrowRoadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)
@@ -465,8 +478,8 @@ def main(demo=False):
     traffic_convention[int(is_rhd)] = 1
 
     vec_desire = np.zeros(model.constants.DESIRE_LEN, dtype=np.float32)
-    if desire >= 0 and desire < model.constants.DESIRE_LEN:
-      vec_desire[desire] = 1
+    if 0 <= input_desire < model.constants.DESIRE_LEN:
+      vec_desire[input_desire] = 1
 
     # tracked dropped frames
     vipc_dropped_frames = max(0, meta_main.frame_id - last_vipc_frame_id - 1)
@@ -541,6 +554,13 @@ def main(demo=False):
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
                      frame_drop_ratio, meta_main.timestamp_eof, model_execution_time, live_calib_seen, meta_constants)
       modelv2_send.modelV2.big = model.chestnut
+      if cn7_recording:
+        try:
+          cn7_chronos.record_lane_uncertainty(modelv2_send.modelV2, model_output)
+        except Exception:
+          # Optional log enrichment must never interrupt the model publisher.
+          cn7_recording = False
+          cloudlog.exception("CN7 parked-review lane recording disabled for this session")
 
       desire_state = modelv2_send.modelV2.meta.desireState
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]

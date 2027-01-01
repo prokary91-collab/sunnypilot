@@ -52,10 +52,38 @@ def _comparison(data: dict, mode: str) -> str:
   return f"총 {n}  개선 {better}  악화 {worse}"
 
 
-def read_status(route: str | None, *, conflicts: bool = False, comparison: str = "") -> str:
+def _curves(data: dict, mode: str) -> str:
+  if mode not in ("c07_left", "c07_right", "c07_exit"):
+    raise ValueError("invalid curve group")
+  if mode not in data:
+    return "0.7 자료 없음"
+  total, better, worse = (data.get(mode + suffix, 0) for suffix in ("", "_better", "_worse"))
+  if any(type(n) is not int or not 0 <= n < 100_000_000 for n in (total, better, worse)) or better + worse > total:
+    raise ValueError("invalid curve summary")
+  return f"총 {total}  개선 {better}  악화 {worse}" if total else "대상 구간 없음"
+
+
+def read_snapshot() -> dict:
+  """Use one generation of the atomic summary for the entire settings screen."""
   try:
     with STATUS.open("rb") as f:
-      obj = json.loads(f.read(8192))
+      data = f.read(8193)
+    if len(data) <= 8192:
+      obj = json.loads(data)
+      if isinstance(obj, dict) and obj:
+        return obj
+  except FileNotFoundError:
+    return {}
+  except (OSError, ValueError, RecursionError):
+    pass
+  return {"state": "invalid"}
+
+
+def read_status(route: str | None, *, conflicts: bool = False, comparison: str = "", snapshot: dict | None = None) -> str:
+  try:
+    obj = read_snapshot() if snapshot is None else snapshot
+    if not obj:
+      return "대기 중"
     if route and obj["tag"] != _tag(route):
       return "대기 중"
     state = obj["state"]
@@ -69,9 +97,12 @@ def read_status(route: str | None, *, conflicts: bool = False, comparison: str =
       if comparison:
         data = obj["counts"]
         prefix = "일부 " if state == "partial" else ""
-        if data.get("b06_far", 0):
-          prefix += "※ "
-        label = prefix + _comparison(data, comparison)
+        if comparison.startswith("c07_"):
+          label = prefix + _curves(data, comparison)
+        else:
+          if data.get("b06_far", 0):
+            prefix += "※ "
+          label = prefix + _comparison(data, comparison)
       elif conflicts:
         fields = ("conflict_screened", "conflict_left", "conflict_right", "conflict_assisted")
         data = obj["counts"]
@@ -83,9 +114,10 @@ def read_status(route: str | None, *, conflicts: bool = False, comparison: str =
           return "평가 자료 없음"
         label = ("일부 · " if state == "partial" else "") + f"좌 {left}  우 {right}  보조 중 {assisted}"
       else:
-        label += f" · {count:,}"
+        detected = obj["counts"].get("blendful_detected", 0)
+        if type(detected) is not int or not 0 <= detected < 100_000_000:
+          return "결과 확인 불가"
+        label += f" · 모의 {count:,}  제외 {detected:,}" if detected else f" · {count:,}"
     return label if route else "이전 " + label
-  except FileNotFoundError:
-    return "대기 중"
   except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError):
     return "결과 확인 불가"

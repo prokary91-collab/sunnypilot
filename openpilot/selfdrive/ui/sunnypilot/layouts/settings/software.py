@@ -15,7 +15,8 @@ from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 
-from openpilot.sunnypilot.modeld_v2 import cn7_status
+from openpilot.sunnypilot.modeld_v2 import cn7_chronos, cn7_status
+from openpilot.sunnypilot.models.helpers import get_selected_bundle
 from openpilot.system.ui.widgets.list_view import text_item
 from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp
 from openpilot.system.ui.sunnypilot.widgets.tree_dialog import TreeOptionDialog, TreeNode, TreeFolder
@@ -31,6 +32,21 @@ DESCRIPTIONS = {
 }
 
 
+def _cn7_selection():
+  if ui_state.chestnut_present:
+    return "외장 GPU 제외"
+  bundle = get_selected_bundle(ui_state.params, "qcom")
+  if bundle is None:
+    return "기본 모델"
+  if not cn7_chronos.matches(bundle):
+    return "다른 모델"
+  if ui_state.CP is None or ui_state.CP.carFingerprint != cn7_chronos.PLATFORM:
+    return "C1.1 · 차종 확인"
+  if not ui_state.active_runner_tinygrad:
+    return "C1.1 · 전환 확인"
+  return "C1.1 · Blendful 켜짐" if ui_state.params.get_bool("Blendful") else "C1.1 · Blendful 꺼짐"
+
+
 class SoftwareLayoutSP(SoftwareLayout):
   def __init__(self):
     super().__init__()
@@ -41,8 +57,12 @@ class SoftwareLayoutSP(SoftwareLayout):
       callback=self._on_disable_updates_toggled,
     )
     self._scroller.add_widget(self.disable_updates_toggle)
+    self.cn7_selection = text_item(lambda: "CN7 0.8 · 모델 설정", "확인 중",
+                                   description="현재 선택한 모델과 저장된 설정입니다. C1.1은 지정된 Chronos 1.1 소형 모델입니다. 실제 실행과 조향 작동 여부는 별도 확인이 필요합니다.")
+    self.cn7_selection.set_visible(False)
+    self._scroller.add_widget(self.cn7_selection)
     self.cn7_item = text_item(lambda: "Blendful 진단", "대기 중",
-                              description="주행 종료 후 보정량을 계산합니다. 실제 조향에는 반영하지 않습니다. 숫자는 계산한 프레임 수입니다.")
+                              description="숫자는 주차 후 모의 계산한 프레임 수입니다. 보정량이나 신뢰도가 이미 기록된 프레임은 제외합니다. 실제 조향 횟수와 다릅니다.")
     self.cn7_item.set_visible(False)
     self.cn7_next_check = 0.0
     self._scroller.add_widget(self.cn7_item)
@@ -56,9 +76,14 @@ class SoftwareLayoutSP(SoftwareLayout):
       ("manual", "0.6 모의 · 수동", "조향 보조가 꺼진 기록으로 계산합니다. 운전자의 실제 움직임에 가상 보정을 더한 추정치입니다."),
       ("assist", "0.6 모의 · 보조", "조향 보조가 켜진 기록으로 계산합니다. 운전자가 핸들을 조작한 부분은 제외합니다."),
       ("roads", "0.6 악화 구간", "수동과 보조 기록을 합쳐 직선, 좌커브, 우커브, 혼합 순으로 악화 구간을 표시합니다."),
+      ("c07_left", "0.7 모의 · 좌커브", "차로 안쪽으로 치우친 경우만 가상 보정을 시작합니다."),
+      ("c07_right", "0.7 모의 · 우커브", "차로 안쪽으로 치우친 경우만 가상 보정을 시작합니다."),
+      ("c07_exit", "0.7 모의 · 커브 후 직진", "같은 연속 기록에서 커브가 나온 뒤 이어지는 순수 직선 구간입니다."),
     ):
+      note = (" 수동과 보조를 따로 계산한 뒤 합산합니다. 변경 전 경로를 정확히 안다고 가정합니다." if mode.startswith("c07_")
+              else " ※는 모의 경로 차이가 1m를 넘은 구간이 있다는 뜻입니다.")
       item = text_item(lambda name=title: name, "대기 중",
-                       description=desc + " 주행 후에만 계산하며 실제 조향은 바뀌지 않습니다. 약 3초간 평균 편차가 5cm 이상 줄면 개선, 늘면 악화입니다. ※는 모의 경로 차이가 1m를 넘은 구간이 있다는 뜻입니다.")
+                       description=desc + note + " 주행 후에만 계산합니다. 약 3초간 평균 편차가 5cm 이상 줄면 개선, 늘면 악화입니다.")
       item.set_visible(False)
       self._scroller.add_widget(item)
       self.cn7_comparisons[mode] = item
@@ -120,6 +145,7 @@ class SoftwareLayoutSP(SoftwareLayout):
     self.disable_updates_toggle.set_description(disable_updates_desc)
 
     parked = ui_state.is_offroad()
+    self.cn7_selection.set_visible(parked)
     self.cn7_item.set_visible(parked)
     self.cn7_curve_item.set_visible(parked)
     for item in self.cn7_comparisons.values():
@@ -127,7 +153,9 @@ class SoftwareLayoutSP(SoftwareLayout):
     if parked and time.monotonic() >= self.cn7_next_check:
       self.cn7_next_check = time.monotonic() + 2.0
       route = ui_state.params.get("CurrentRoute")
-      self.cn7_item.action_item.set_text(cn7_status.read_status(route))
-      self.cn7_curve_item.action_item.set_text(cn7_status.read_status(route, conflicts=True))
+      self.cn7_selection.action_item.set_text(_cn7_selection())
+      snapshot = cn7_status.read_snapshot()
+      self.cn7_item.action_item.set_text(cn7_status.read_status(route, snapshot=snapshot))
+      self.cn7_curve_item.action_item.set_text(cn7_status.read_status(route, conflicts=True, snapshot=snapshot))
       for mode, item in self.cn7_comparisons.items():
-        item.action_item.set_text(cn7_status.read_status(route, comparison=mode))
+        item.action_item.set_text(cn7_status.read_status(route, comparison=mode, snapshot=snapshot))
