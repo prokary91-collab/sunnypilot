@@ -22,42 +22,21 @@ def definitions(path, names, env):
   exec(compile("from __future__ import annotations\n" + ast.unparse(source), path, "exec"), env)
 
 
-class Signals(list):
-  has = list.__contains__
-  add = list.append
-
-
-class TestBrake(unittest.TestCase):
-  def setUp(self):
-    self.env = dict(EventName=NS(pcmEnable=1, buttonEnable=2),
-                    EventNameSP=NS(lkasEnable=3, silentLkasEnable=4, lkasDisable=5,
-                                   silentLkasDisable=6, pedalPressedAlertOnly=7),
-                    ALTERNATIVE_EXPERIENCE=NS(ENABLE_MADS=1, MADS_DISENGAGE_LATERAL_ON_BRAKE=2,
-                                               MADS_PAUSE_LATERAL_ON_BRAKE=4))
+class TestSavedPreferences(unittest.TestCase):
+  def test_brake_preference_is_preserved(self):
+    env = dict(ALTERNATIVE_EXPERIENCE=NS(ENABLE_MADS=1, MADS_DISENGAGE_LATERAL_ON_BRAKE=2,
+                                          MADS_PAUSE_LATERAL_ON_BRAKE=4))
     definitions("sunnypilot/mads/helpers.py",
-                {"CN7_HEV_PLATFORM", "cn7_brake_disengage", "MadsSteeringModeOnBrake", "get_mads_limited_brands",
-                 "read_steering_mode_param", "set_alternative_experience"}, self.env)
-    definitions("sunnypilot/mads/mads.py", {"ModularAssistiveDrivingSystem"}, self.env)
-
-  def test_policy_and_no_writes(self):
+                {"MadsSteeringModeOnBrake", "get_mads_limited_brands",
+                 "read_steering_mode_param", "set_alternative_experience"}, env)
     for enabled in (True, False):
       for saved in (0, 1, 2):
-        for brand, platform in (("hyundai", TARGET), ("hyundai", TARGET + "_OTHER"), ("other", TARGET)):
-          cp = NS(brand=brand, carFingerprint=platform, alternativeExperience=0)
-          prefs = NS(get_bool=lambda key: enabled, get=lambda key, **kw: saved)
-          mode = 2 if brand == "hyundai" and platform == TARGET else saved
-          self.assertEqual(self.env["read_steering_mode_param"](cp, NS(), prefs), mode)
-          self.env["set_alternative_experience"](cp, NS(), prefs)
-          self.assertEqual(cp.alternativeExperience, [1, 5, 3][mode] if enabled else 0)
-
-  def test_veto_keeps_faults_and_disengagement(self):
-    for active in (False, True):
-      sd = NS(enabled=active, events=Signals([1, 1, 2, 100]), events_sp=Signals([3, 4, 3, 200]))
-      if active:
-        sd.events_sp.add(6)
-      self.env["ModularAssistiveDrivingSystem"]._cn7_brake_priority(sd)
-      self.assertEqual(sd.events, [100])
-      self.assertEqual(sd.events_sp, [200, 5 if active else 7])
+        with self.subTest(enabled=enabled, saved=saved):
+          cp = NS(brand="hyundai", carFingerprint=TARGET, alternativeExperience=0)
+          prefs = NS(get_bool=lambda key, value=enabled: value, get=lambda key, value=saved, **kw: value)
+          self.assertEqual(env["read_steering_mode_param"](cp, NS(), prefs), saved)
+          env["set_alternative_experience"](cp, NS(), prefs)
+          self.assertEqual(cp.alternativeExperience, [1, 5, 3][saved] if enabled else 0)
 
 
 def prediction(side=1):

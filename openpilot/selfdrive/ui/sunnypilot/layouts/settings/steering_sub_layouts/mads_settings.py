@@ -9,11 +9,10 @@ import raylib_nb as rl
 
 from opendbc.sunnypilot.car.tesla.values import MadsScreenButtonType, TeslaFlagsSP
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.sunnypilot.mads.helpers import CN7_HEV_PLATFORM, MadsSteeringModeOnBrake, cn7_brake_disengage
+from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.network import NavButton
-from openpilot.system.ui.widgets.list_view import text_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, toggle_item_sp
 
@@ -64,16 +63,10 @@ class MadsSettingsLayout(Widget):
       callback=self._update_steering_mode_description,
     )
 
-    self._cn7_mode = text_item(
-      lambda: "CN7 0.4 · 브레이크를 밟을 때", "조향 보조 해제",
-      description="제동 시 조향 보조가 해제됩니다. 발을 떼는 것만으로 재개되지 않습니다. 다른 버전의 저장 설정은 유지됩니다.",
-    )
-    self._cn7_mode.set_visible(False)
     self.items = [
       self._main_cruise_toggle,
       self._unified_engagement_toggle,
       self._steering_mode,
-      self._cn7_mode,
     ]
 
   def _update_state(self):
@@ -120,26 +113,7 @@ class MadsSettingsLayout(Widget):
     self._steering_mode.set_description(result)
     self._steering_mode.show_description(True)
 
-  @staticmethod
-  def _cn7_brake_profile() -> bool:
-    if ui_state.CP is not None and getattr(ui_state.CP, "carFingerprint", "") not in ("", "mock"):
-      return cn7_brake_disengage(ui_state.CP)
-    if ui_state.is_offroad():
-      bundle = ui_state.params.get("CarPlatformBundle")
-      return isinstance(bundle, dict) and bundle.get("platform") == CN7_HEV_PLATFORM
-    return False
-
   def _update_toggles(self):
-    locked = self._cn7_brake_profile()
-    self._steering_mode.set_visible(not locked)
-    self._cn7_mode.set_visible(locked)
-    self._steering_mode.action_item.set_enabled(not locked)
-    if locked:
-      self._main_cruise_toggle.action_item.set_enabled(True)
-      self._main_cruise_toggle.set_description(MADS_MAIN_CRUISE_BASE_DESC)
-      self._unified_engagement_toggle.action_item.set_enabled(True)
-      self._unified_engagement_toggle.set_description("통합 작동을 켜면 크루즈 작동 시 조향 보조도 켜질 수 있습니다. 제동 시에는 해제됩니다.")
-      return
     self._update_steering_mode_description(self._steering_mode.action_item.selected_button)
     if self._mads_limited_settings():
       ui_state.params.remove("MadsMainCruiseAllowed")
