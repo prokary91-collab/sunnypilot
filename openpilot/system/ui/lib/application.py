@@ -697,6 +697,9 @@ class GuiApplication(GuiApplicationExt):
     if face not in self._fallback_fonts:
       chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
+      if self.korean_ui:
+        # The parked CN7 labels and summaries contain literals outside app_ko.po.
+        chars.update("※균던뢰릅석숫악쳐친혼")
       codepoints = sorted(map(ord, chars))
       with as_file(FONT_DIR) as fspath:
         font = rl.load_font_ex((fspath / face).as_posix(), 48,

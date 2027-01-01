@@ -1,6 +1,7 @@
+import ast
 import unittest
 from unittest.mock import patch
-from importlib.resources import as_file
+from importlib.resources import as_file, files
 
 from PIL import ImageFont
 from openpilot.system.ui.lib.application import FONT_DIR, KOREAN_ONROAD_FONT, NOTO_FONTS, gui_app
@@ -18,6 +19,24 @@ class TestKoreanFont(unittest.TestCase):
     for name in (NOTO_FONTS["ko"], KOREAN_ONROAD_FONT):
       with self.subTest(name=name):
         self._check_face(name, required)
+
+  def test_cn7_parked_glyphs(self):
+    # Settings labels and formatted results also include text outside the translation catalog.
+    required = set()
+    for source in ("selfdrive/ui/sunnypilot/layouts/settings/software.py", "sunnypilot/modeld_v2/cn7_status.py"):
+      tree = ast.parse(files("openpilot").joinpath(source).read_text(encoding="utf-8"))
+      for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+          required.update(c for c in node.value if not c.isascii() and not c.isspace())
+
+    self.assertTrue(required)
+    with patch.object(multilang, "_language", "ko"), patch.object(gui_app, "_fallback_fonts", {}), gui_app.onroad_fonts(False):
+      with (patch("openpilot.system.ui.lib.application.rl.load_font_ex") as load_font,
+            patch("openpilot.system.ui.lib.application.rl.set_texture_filter")):
+        gui_app.fallback_font()
+    loaded = set(map(chr, load_font.call_args.args[2]))
+    self.assertFalse(required - loaded, f"Missing from Korean UI atlas: {''.join(sorted(required - loaded))}")
+    self._check_face(NOTO_FONTS["ko"], required)
 
   def _check_face(self, name, required):
     with as_file(FONT_DIR.joinpath(name)) as path:
