@@ -24,7 +24,7 @@ def write_status(route: str, state: str, counts: dict) -> None:
       Path(f.name).unlink(missing_ok=True)
 
 
-def read_status(route: str | None) -> str:
+def read_status(route: str | None, *, conflicts: bool = False) -> str:
   try:
     with STATUS.open("rb") as f:
       obj = json.loads(f.read(8192))
@@ -38,7 +38,18 @@ def read_status(route: str | None) -> str:
       count = obj["counts"]["computed"]
       if type(count) is not int or not 0 <= count < 100_000_000:
         return "결과 확인 불가"
-      label += f" · {count:,}"
+      if conflicts:
+        fields = ("conflict_screened", "conflict_left", "conflict_right", "conflict_assisted")
+        data = obj["counts"]
+        seen, left, right, assisted = (data.get(key, 0) for key in fields)
+        if (any(type(v) is not int or not 0 <= v < 100_000_000 for v in (seen, left, right, assisted))
+            or assisted > left + right or left + right > seen):
+          return "결과 확인 불가"
+        if not seen:
+          return "평가 자료 없음"
+        label = ("일부 · " if state == "partial" else "") + f"좌 {left}  우 {right}  보조 중 {assisted}"
+      else:
+        label += f" · {count:,}"
     return label if route else "이전 " + label
   except FileNotFoundError:
     return "대기 중"

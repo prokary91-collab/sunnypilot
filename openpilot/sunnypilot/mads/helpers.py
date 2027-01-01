@@ -15,6 +15,13 @@ from opendbc.sunnypilot.car.tesla.values import MadsScreenButtonType, TeslaFlags
 MADS_NO_ACC_MAIN_BUTTON = ("rivian", "tesla")
 
 
+CN7_HEV_PLATFORM = "HYUNDAI_ELANTRA_HEV_2024"
+
+
+def cn7_brake_disengage(CP: structs.CarParams) -> bool:
+  return CP.brand == "hyundai" and getattr(CP, "carFingerprint", None) == CN7_HEV_PLATFORM
+
+
 class MadsSteeringModeOnBrake:
   REMAIN_ACTIVE = 0
   PAUSE = 1
@@ -34,7 +41,9 @@ def get_mads_limited_brands(CP: structs.CarParams, CP_SP: structs.CarParamsSP, p
 
 
 def read_steering_mode_param(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params: Params):
-  if get_mads_limited_brands(CP, CP_SP, params):
+  # Select the existing policy for BOTH car interface and MADS. Do not
+  # rewrite the saved preference or opt the car into unified engagement.
+  if cn7_brake_disengage(CP) or get_mads_limited_brands(CP, CP_SP, params):
     return MadsSteeringModeOnBrake.DISENGAGE
 
   return params.get("MadsSteeringMode", return_default=True)

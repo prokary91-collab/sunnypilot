@@ -10,7 +10,7 @@ from openpilot.cereal import log, custom
 from opendbc.car import structs
 from opendbc.car.hyundai.values import HyundaiFlags
 from openpilot.common.params import Params
-from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param, MADS_NO_ACC_MAIN_BUTTON
+from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param, MADS_NO_ACC_MAIN_BUTTON, cn7_brake_disengage
 from openpilot.sunnypilot.mads.state import StateMachine, GEARS_ALLOW_PAUSED_SILENT
 
 State = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemState
@@ -116,6 +116,27 @@ class ModularAssistiveDrivingSystem:
              if ps.safetyModel not in IGNORED_SAFETY_MODES):
       self.lateral_mismatch_counter += 1
 
+  def _cn7_brake_priority(self):
+    # MADS is processed after the main state machine. Do not let a concurrent
+    # request (including repeated inputs) enable or silently resume lateral
+    # control while the pedal is down. Leave other disable/fault events intact.
+    requested = False
+    for events, names in ((self.events, (EventName.pcmEnable, EventName.buttonEnable)),
+                          (self.events_sp, (EventNameSP.lkasEnable, EventNameSP.silentLkasEnable))):
+      for name in names:
+        while events.has(name):
+          requested = True
+          events.remove(name)
+    # A silent disable selects PAUSED, which can lead to a silent resume.
+    # Supersede it with the stock audible disengagement when MADS is enabled.
+    if self.enabled:
+      while self.events_sp.has(EventNameSP.silentLkasDisable):
+        self.events_sp.remove(EventNameSP.silentLkasDisable)
+      if not self.events_sp.has(EventNameSP.lkasDisable):
+        self.events_sp.add(EventNameSP.lkasDisable)
+    elif requested and not self.events_sp.has(EventNameSP.pedalPressedAlertOnly):
+      self.events_sp.add(EventNameSP.pedalPressedAlertOnly)
+
   def update_events(self, CS: structs.CarState):
     if not self.selfdrive.enabled and self.enabled:
       if CS.standstill:
@@ -198,6 +219,11 @@ class ModularAssistiveDrivingSystem:
     if self.should_silent_lkas_enable(CS):
       if self.state_machine.state == State.paused:
         self.events_sp.add(EventNameSP.silentLkasEnable)
+
+    # pedalPressed is edge-triggered at standstill. Check the held levels
+    # too, after normal MADS events have been assembled.
+    if (CS.brakePressed or CS.regenBraking) and cn7_brake_disengage(self.CP):
+      self._cn7_brake_priority()
 
     if self.lateral_mismatch_counter >= 200:
       self.events_sp.add(EventNameSP.controlsMismatchLateral)

@@ -2,12 +2,13 @@
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from bisect import bisect_right
 from collections import Counter
 from pathlib import Path
 
 from openpilot.sunnypilot.modeld_v2.cn7_status import write_status
+from openpilot.sunnypilot.modeld_v2.cn7_conflicts import ConflictReview
 
 MAX_BYTES = 96 * 1024 * 1024
 ROUTE = re.compile(r"[a-f0-9]{8}--[a-f0-9]{10}")
@@ -75,6 +76,7 @@ class Previous:
   state_ts: int = -1
   turn: bool = False
   lane_change: bool = False
+  conflicts: ConflictReview = field(default_factory=ConflictReview)
 
 
 def _review(samples, trial, active, previous=None):
@@ -109,6 +111,9 @@ def _review(samples, trial, active, previous=None):
                   manual=valid and cs.steeringPressed, blinker=valid and (cs.leftBlinker or cs.rightBlinker),
                   turn=turn or previous.turn, lane_change=lane_change or previous.lane_change)
     previous.state_ts, previous.turn, previous.lane_change = state_ts, turn, lane_change
+    # Evaluate the recorded prediction even in passive mode. Blendful's
+    # counterfactual remains restricted to its original eligibility checks.
+    previous.conflicts.observe(frame, model, counts)
     result = trial.observe(frame, out or {})
     if result.reason != "observed":
       counts["skip_" + result.reason] += 1
@@ -142,7 +147,7 @@ def review(route, roots, active):
       suffix = folder.name.split("--")[-1]
       if folder.name == route + "--" + suffix and suffix.isdecimal() and len(suffix) <= 6 and not folder.is_symlink():
         paths.setdefault(int(suffix), folder)
-  counts = Counter(segments=0, computed=0, frames=0, errors=0)
+  counts = Counter(segments=0, computed=0, frames=0, errors=0, conflict_screened=0)
   trial, previous = Trial(), Previous()
   expected = 0
   end = ""

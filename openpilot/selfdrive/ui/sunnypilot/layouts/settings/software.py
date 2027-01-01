@@ -46,6 +46,10 @@ class SoftwareLayoutSP(SoftwareLayout):
     self.cn7_item.set_visible(False)
     self.cn7_next_check = 0.0
     self._scroller.add_widget(self.cn7_item)
+    self.cn7_curve_item = text_item(lambda: "CN7 0.4 · 커브 분석", "대기 중",
+                                    description="주행 후 예상 경로가 차선에 가까워진 구간을 좌우로 집계합니다. 보조 중은 조향 보조가 켜져 있던 구간 수입니다. 실제 이탈 횟수는 알 수 없습니다.")
+    self.cn7_curve_item.set_visible(False)
+    self._scroller.add_widget(self.cn7_curve_item)
 
   def _handle_reboot(self, result):
     if result == DialogResult.CONFIRM:
@@ -105,6 +109,9 @@ class SoftwareLayoutSP(SoftwareLayout):
 
     parked = ui_state.is_offroad()
     self.cn7_item.set_visible(parked)
+    self.cn7_curve_item.set_visible(parked)
     if parked and time.monotonic() >= self.cn7_next_check:
       self.cn7_next_check = time.monotonic() + 2.0
-      self.cn7_item.action_item.set_text(cn7_status.read_status(ui_state.params.get("CurrentRoute")))
+      route = ui_state.params.get("CurrentRoute")
+      self.cn7_item.action_item.set_text(cn7_status.read_status(route))
+      self.cn7_curve_item.action_item.set_text(cn7_status.read_status(route, conflicts=True))
